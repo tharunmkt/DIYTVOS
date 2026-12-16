@@ -1,0 +1,4 @@
+<resources>
+
+    <style name="Theme.DIYTVOS" parent="Theme.AppCompat.DayNight.NoActionBar" />
+</resources>

@@ -1,0 +1,301 @@
+
+<resources>
+    <string name="app_name">DIYTVOS</string>
+    <string name="language_option_title" formatted="false">"English"</string>
+    <string name="language_option_description" formatted="false">"Use tvOS Launcher in English"</string>
+    <string name="profile_name_default" formatted="false">"Default"</string>
+    <string name="profile_name_kids" formatted="false">"Kids"</string>
+    <string name="profile_name_person" formatted="false">"Person %1$s"</string>
+    <string name="profile_name_profile" formatted="false">"Profile %1$s"</string>
+
+    <string name="profile_switch_to" formatted="false">Switch to %1$s</string>
+    <string name="profile_switch_to_empty">Switch to </string>
+    <string name="profile_switch_to_manual_setup">Switch to Manual Setup</string>
+
+    <string name="profile_emoji_grin">Grin</string>
+    <string name="profile_emoji_cool">Cool</string>
+    <string name="profile_emoji_cowboy">Cowboy</string>
+    <string name="profile_emoji_party">Party</string>
+    <string name="profile_emoji_fox">Fox</string>
+    <string name="profile_emoji_panda">Panda</string>
+    <string name="profile_emoji_tiger">Tiger</string>
+    <string name="profile_emoji_lion">Lion</string>
+    <string name="profile_emoji_frog">Frog</string>
+    <string name="profile_emoji_monkey">Monkey</string>
+    <string name="profile_emoji_koala">Koala</string>
+    <string name="profile_emoji_unicorn">Unicorn</string>
+    <string name="profile_emoji_dog">Dog</string>
+    <string name="profile_emoji_cat">Cat</string>
+    <string name="profile_emoji_bear">Bear</string>
+    <string name="profile_emoji_bunny">Bunny</string>
+    <string name="profile_emoji_ghost">Ghost</string>
+    <string name="profile_emoji_robot">Robot</string>
+    <string name="profile_emoji_alien">Alien</string>
+    <string name="profile_emoji_pumpkin">Pumpkin</string>
+
+    <string name="profile_color_sky">Sky</string>
+    <string name="profile_color_pink">Pink</string>
+    <string name="profile_color_mint">Mint</string>
+    <string name="profile_color_lemon">Lemon</string>
+    <string name="profile_color_lavender">Lavender</string>
+    <string name="profile_color_peach">Peach</string>
+    <string name="profile_color_silver">Silver</string>
+
+    <!-- Scene names -->
+    <string name="scene_night">Night</string>
+    <string name="scene_golden_hour">Golden hour</string>
+    <string name="scene_waterline">Waterline</string>
+    <string name="scene_fog">Fog</string>
+    <string name="scene_rainforest_dawn">Rainforest dawn</string>
+    <string name="text_custom">Custom</string>
+    <string name="scene_custom_number" formatted="false">Custom %1$s</string>
+    <string name="scene_folder_shuffle">Folder Shuffle</string>
+    <string name="scene_custom_lock_image">Custom Lock Image</string>
+    <string name="scene_gradient_aurora">@string/wallpaper_aurora</string>
+    <string name="wallpaper_midnight">Midnight</string>
+    <string name="wallpaper_ocean">Ocean</string>
+    <string name="wallpaper_sunset">Sunset</string>
+    <string name="wallpaper_graphite">Graphite</string>
+    <string name="scene_photo_tessellated">@string/wallpaper_tessellated_pavement</string>
+    <string name="wallpaper_grose_valley">Grose Valley</string>
+    <string name="wallpaper_albury_storm">Albury Storm</string>
+    <string name="wallpaper_aresquiers_beach">Aresquiers Beach</string>
+    <string name="wallpaper_vang_vieng_sunset">Vang Vieng Sunset</string>
+    <string name="scene_custom_number_fallback" formatted="false">Custom %1$s</string>
+
+    <!-- Layout and text -->
+    <string name="unit_row_one">row</string>
+    <string name="unit_row_other">rows</string>
+    <string name="text_default">Default</string>
+    <string name="text_align_left">Left</string>
+    <string name="text_align_center">Center</string>
+    <string name="text_align_right">Right</string>
+    <string name="text_align_dynamic">Dynamic</string>
+    <string name="text_center">Center</string>
+    <string name="status_off">Off</string>
+    <string name="text_min_938b57">min</string>
+    <string name="text_seconds_344f8a">seconds</string>
+    <string name="text_iphone_rounded">iPhone Rounded</string>
+    <string name="text_tall_glass">Tall Glass</string>
+    <string name="text_iphone_duo">iPhone Duo</string>
+    <string name="text_good_morning">Good morning</string>
+    <string name="text_good_afternoon">Good afternoon</string>
+    <string name="text_good_evening">Good evening</string>
+    <string name="text_good_night">Good night</string>
+
+    <!-- Wallpaper names referenced by other resources -->
+    <string name="wallpaper_aurora">Aurora</string>
+    <string name="wallpaper_tessellated_pavement">Tessellated Pavement</string>
+
+    <!-- SceneHome strings -->
+    <string name="text_m">m</string>
+    <string name="text_continue_watching_5df929">Continue Watching</string>
+    <string name="text_resume_45e750">Resume</string>
+    <string name="text_remove_from_keep_watching">Remove from Keep Watching</string>
+    <string name="text_settings">Settings</string>
+    <string name="text_other_apps_5ccac2">Other Apps</string>
+    <string name="text_applications">Applications</string>
+    <string name="text_reset_layout">Reset Layout</string>
+    <string name="text_open_4f0000">Open</string>
+    <string name="legacy_error_remove_from_dock_b27d77465c">Remove from Dock</string>
+    <string name="text_show_on_home_screen">Show on Home Screen</string>
+    <string name="text_rename_f9a6a6">Rename</string>
+    <string name="text_change_app_icon">Change App Icon</string>
+    <string name="text_hide">Hide</string>
+    <string name="text_app_info_c575c9">App Info</string>
+    <string name="text_uninstall_3fd78c">Uninstall</string>
+    <string name="text_move">Move</string>
+    <string name="scene_move_to_row" formatted="false">Move to Row %1$s</string>
+    <string name="text_move_to_other_apps">Move to Other Apps</string>
+    <string name="text_home_settings_2f49b8">Home Settings</string>
+    <string name="text_language_weather_scenes_apps_and_people">Language, weather, scenes, apps, and people</string>
+    <string name="text_tv_settings_95b137">TV Settings</string>
+    <string name="text_wi_fi_picture_sound_and_the_rest_of_the">Wi-Fi, picture, sound, and the rest of the system</string>
+    <string name="text_next_wallpaper_b7a1c2">Next Wallpaper</string>
+    <string name="text_skip_to_the_next_reddit_wallpaper">Skip to the next Reddit wallpaper</string>
+    <string name="text_loading_next_reddit_wallpaper">Loading next Reddit wallpaper...</string>
+    <string name="text_sleep_timer_e034d8">Sleep Timer</string>
+    <string name="message_sleep_off_in_minutes" formatted="false">Sleep off in %1$s min</string>
+    <string name="text_turn_the_tv_off_after">Turn the TV off after</string>
+    <string name="text_min_0240eb" formatted="false">%1$s min</string>
+    <string name="text_control_center">Control Center</string>
+    <string name="text_search_946f53">Search</string>
+    <string name="text_weather_forecast_1f637b">Weather Forecast</string>
+    <string name="scene_move_dock_arrows" formatted="false">Use directional keys to move %1$s</string>
+    <string name="dock_move_tooltip_empty">Empty dock slot</string>
+    <string name="dock_move_tooltip" formatted="false">Move %1$s</string>
+    <string name="message_app_not_installed" formatted="false">%1$s is not installed</string>
+    <string name="scene_dock_full" formatted="false">Dock is full (max %1$s)</string>
+    <string name="text_series">Series</string>
+    <string name="text_movie">Movie</string>
+    <string name="text_up_next">Up Next</string>
+    <string name="text_min_left" formatted="false">min left</string>
+    <string name="text_resume_playback">Resume Playback</string>
+
+    <!-- HomeDashboard strings -->
+    <string name="text_dash_prayer_times">Prayer Times</string>
+    <string name="text_dash_football">Football</string>
+    <string name="text_dash_latest_releases">Latest Releases</string>
+    <string name="text_weather">Weather</string>
+    <string name="text_live_cricket_scores">Live Cricket Scores</string>
+    <string name="text_dash_news">News</string>
+    <string name="text_dash_top_media">Top Media</string>
+    <string name="text_dash_now_in_cinemas">Now in Cinemas</string>
+    <string name="text_dash_notes">Notes</string>
+    <string name="text_dash_calendar">Calendar</string>
+    <string name="widget_cleanup_title">Memory Cleanup</string>
+    <string name="text_releases_country_auto">Auto</string>
+    <string name="text_sync_with_weather">Sync with Weather</string>
+    <string name="text_prayer_fajr">Fajr</string>
+    <string name="text_prayer_sunrise">Sunrise</string>
+    <string name="text_prayer_dhuhr">Dhuhr</string>
+    <string name="text_prayer_asr">Asr</string>
+    <string name="text_prayer_maghrib">Maghrib</string>
+    <string name="text_prayer_isha">Isha</string>
+    <string name="text_disable">Disable</string>
+    <string name="text_prayer_remaining">remaining</string>
+    <string name="text_football_no_matches">No matches found</string>
+    <string name="text_football_loading">Loading matches…</string>
+    <string name="text_releases_loading">Loading latest releases…</string>
+    <string name="text_today">Today</string>
+    <string name="text_tomorrow_short">Tomorrow</string>
+    <string name="text_weather_updating">Updating…</string>
+    <string name="text_loading_cricket_scores">Loading cricket scores…</string>
+    <string name="text_news_country_auto">Auto</string>
+    <string name="text_loading_top_headlines">Loading top headlines…</string>
+    <string name="text_next_b8f003">"Next: "</string>
+    <string name="text_loading_imdb_top">Loading top media…</string>
+    <string name="text_web_series">Web Series</string>
+    <string name="text_location_eeea97">Location</string>
+    <string name="text_prayer_method_label">Method</string>
+    <string name="text_prayer_times_location_01fe75">Prayer Times Location</string>
+    <string name="text_search_city_or_country_e_g_istanbul_lond">Search city or country (e.g. Istanbul, London)</string>
+    <string name="text_sync_with_weather_location">Sync with Weather Location</string>
+    <string name="text_searching">Searching…</string>
+    <string name="text_search_failed_check_internet_connection">Search failed. Check internet connection.</string>
+    <string name="text_no_matching_city_or_country_found">No matching city or country found</string>
+    <string name="text_refresh">Refresh</string>
+    <string name="text_filter_favorites">★ Favorites</string>
+    <string name="text_filter_all_matches">All Matches</string>
+    <string name="text_football_fav_teams">Favorite Teams</string>
+    <string name="text_no_upcoming_or_live_matches_found_for_yo">No upcoming or live matches found for your favorite teams</string>
+    <string name="text_enter_any_club_or_national_team">Enter any club or national team</string>
+    <string name="text_add">Add</string>
+    <string name="text_refresh_scores">Refresh Scores</string>
+    <string name="text_live_news_headlines">Live News Headlines</string>
+    <string name="text_top_movies_web_series">Top Movies &amp; Web Series</string>
+    <string name="cinema_failed_detail">Could not load cinema listings</string>
+    <string name="cinema_unavailable_detail">No cinema listings available</string>
+    <string name="cinema_unavailable">Unavailable</string>
+    <string name="cinema_loading">Loading cinema listings…</string>
+    <string name="cinema_trailer">Trailer</string>
+    <string name="widget_cleanup_used_of" formatted="false">%1$s / %2$s</string>
+    <string name="widget_cleanup_free_short" formatted="false">%1$s free</string>
+    <string name="widget_cleanup_tap_clean">Tap to clean memory</string>
+    <string name="widget_cleanup_cleaning">Cleaning memory…</string>
+    <string name="widget_cleanup_freed_mb" formatted="false">Freed %1$d MB</string>
+    <string name="widget_cleanup_optimized">Memory optimized</string>
+
+    <!-- Additional missing UI strings -->
+    <string name="text_make_tvos_launcher_your_home_screen">Make tvOS Launcher your home screen</string>
+    <string name="text_the_home_button_on_the_remote_will_open">The home button on the remote will open tvOS Launcher</string>
+    <string name="text_make_home_screen">Make Home Screen</string>
+    <string name="text_not_now">Not Now</string>
+    <string name="message_cannot_open_app" formatted="false">Cannot open %1$s</string>
+    <string name="text_other_apps_bdcc9c">Other Apps</string>
+    <string name="text_back_to_return_hold_ok_for_options">Press Back to return, hold OK for options</string>
+    <string name="text_remove_8d75c6">Remove</string>
+    <string name="text_suggestions">Suggestions</string>
+    <string name="text_continue_watching">Continue Watching</string>
+    <string name="text_shows_and_movies_you_play_will_appear_he">Shows and movies you play will appear here</string>
+    <string name="text_continue_watching_isn_t_available_on_thi">Continue Watching isn\'t available on this device</string>
+    <string name="text_to_see_what_you_watch_here_allow_it_in_s">To see what you watch here, allow it in Settings</string>
+    <string name="remaining_hours_minutes" formatted="false">%1$dh %2$dm left</string>
+    <string name="remaining_minutes" formatted="false">%1$dm left</string>
+    <string name="text_resume_06852b">Resume</string>
+    <string name="text_get">Get</string>
+    <string name="text_open_55abf9">Open</string>
+    <string name="message_removed" formatted="false">Removed %1$s</string>
+    <string name="text_remove_from_continue_watching">Remove from Continue Watching</string>
+    <string name="text_inputs">Inputs</string>
+    <string name="text_presentation">Presentation</string>
+    <string name="message_app_moved_to_other_apps" formatted="false">Moved %1$s to Other Apps</string>
+    <string name="message_app_back_home" formatted="false">Moved %1$s to Home</string>
+    <string name="message_app_hidden" formatted="false">%1$s hidden</string>
+    <string name="text_rename_app">Rename App</string>
+    <string name="text_save">Save</string>
+    <string name="text_reset_to_default_icon">Reset to default icon</string>
+    <string name="text_app_icon_reset_to_default">App icon reset to default</string>
+    <string name="text_app_icon_updated">App icon updated</string>
+    <string name="text_used_clean">% used</string>
+    <string name="text_no_apps_to_close">No apps to close</string>
+    <string name="message_closed_apps_freed" formatted="false">Closed background apps, freed %1$s MB</string>
+    <string name="message_closed_apps" formatted="false">Closed background apps</string>
+    <string name="text_not_connected_85d0dd">Not Connected</string>
+    <string name="text_connected">Connected</string>
+    <string name="status_on">On</string>
+    <string name="text_tv_speakers">TV Speakers</string>
+    <string name="text_not_connected_ebd8d2">Not Connected</string>
+    <string name="message_cannot_switch_input" formatted="false">Cannot switch to %1$s</string>
+    <string name="network_online">Online</string>
+    <string name="network_no_internet">No Internet</string>
+    <string name="network_offline">Offline</string>
+    <string name="text_who_s_watching">Who\'s Watching?</string>
+    <string name="text_welcome_back">Welcome Back</string>
+    <string name="text_manage_profiles">Manage Profiles</string>
+    <string name="text_switch_to_profile">Switch to Profile</string>
+    <string name="hint_pin">PIN</string>
+    <string name="text_enter_pin" formatted="false">Enter PIN for %1$s</string>
+    <string name="text_unlock">Unlock</string>
+    <string name="message_wrong_pin">Wrong PIN</string>
+    <string name="message_use_d_pad_to_move_ok_when_done">Use D-Pad to move, press OK when done</string>
+    <string name="message_not_available_on_this_device">Not available on this device</string>
+
+    <!-- News age strings -->
+    <string name="news_age_now">Just now</string>
+    <string name="news_age_minutes">%1$d min ago</string>
+    <string name="news_age_hours">%1$d h ago</string>
+    <string name="news_age_yesterday">Yesterday</string>
+    <plurals name="news_age_days">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+
+    <!-- Notes and Calendar widget strings -->
+    <string name="notes_remaining_count" formatted="false">%1$d remaining</string>
+    <string name="notes_all_done">All done!</string>
+    <string name="notes_empty_card">No notes or checklist items</string>
+    <string name="notes_clear_done">Clear Done</string>
+    <string name="notes_add_item_hint">Add a checklist item…</string>
+    <string name="notes_memo_header">FREE-TEXT MEMO</string>
+    <string name="notes_memo_hint">Add quick notes, lists, or reminders…</string>
+    <string name="notes_no_items">No checklist items yet</string>
+    <string name="notes_widget_title_dialog">Notes Widget Title</string>
+    <string name="notes_save_and_close">Save &amp; Close</string>
+
+    <string name="cal_today">Today</string>
+    <string name="cal_tomorrow_short">Tomorrow</string>
+    <string name="cal_empty_card">No upcoming events in the next 14 days</string>
+    <string name="cal_badge_today" formatted="false">%1$d Today</string>
+    <string name="cal_badge_upcoming" formatted="false">%1$d Upcoming</string>
+    <string name="text_close">Close</string>
+    <string name="cal_add_event">Add Event</string>
+    <string name="cal_google_synced">Device Synced</string>
+    <string name="cal_sync_google">Sync Device Calendar</string>
+    <string name="cal_ical_url_btn">iCal URL</string>
+    <string name="cal_ical_synced">iCal Synced</string>
+    <string name="cal_loading">Loading events…</string>
+    <string name="cal_no_upcoming_14d">No upcoming events in the next 14 days.</string>
+    <string name="cal_header_today">TODAY</string>
+    <string name="cal_header_tomorrow">TOMORROW</string>
+    <string name="cal_all_day">All day</string>
+    <string name="cal_source_device">Device Calendar</string>
+    <string name="cal_source_local">Local</string>
+    <string name="cal_synced_toast">Calendar synced</string>
+    <string name="cal_event_title_hint">Event Title</string>
+    <string name="cal_event_time_hint">Time (HH:mm, e.g. 14:30) or blank for All Day</string>
+    <string name="cal_add_event_dialog_title">Add Calendar Event</string>
+    <string name="cal_ical_dialog_title">iCal (.ics) Calendar URL</string>
+    <string name="cal_ical_dialog_msg">Paste an iCal Secret URL (Google Calendar, iCloud, Nextcloud, etc.):</string>
+
+</resources>

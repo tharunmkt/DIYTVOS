@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<string name="folder_no_image_files" formatted="false">"No image files (%1$s) in this folder"</string>
+    
+<string name="folder_select_shuffle_count" formatted="false">"Select this folder &amp; shuffle (%1$s images)"</string>
+    
+<string name="message_your_current_tvos_launcher_settings_have_been_sa" formatted="false">"Your current tvOS Launcher settings have been saved to:\n\n%1$s"</string>
+    
+<string name="settings_backup_write_failed" formatted="false">"Could not write to Download/%2$s%1$s\n\nPlease allow storage access and try again."</string>
+    
+<string name="settings_restore_failed_from_path" formatted="false">"Could not restore settings from:\n%1$s"</string>
+    
+<string name="settings_restore_from_download" formatted="false">"Restore from Download/%1$s"</string>
+    
+<string name="settings_restore_from_folder" formatted="false">"Restore from this folder (%1$s)"</string>
+    
+<string name="settings_restored_from_path" formatted="false">"Settings were successfully restored from:\n%1$s"</string>
+    
+<string name="text_app_icon_editor" formatted="false">"App Icon Editor"</string>
+    
+<string name="text_apply" formatted="false">"Apply"</string>
+    
+<string name="text_auto" formatted="false">"Auto"</string>
+    
+<string name="text_back_to_folders" formatted="false">"Back to folders"</string>
+    
+<string name="text_back_to_parent_folder" formatted="false">"Back to parent folder"</string>
+    
+<string name="text_background_color" formatted="false">"Background color"</string>
+    
+<string name="text_backup_failed" formatted="false">"Backup Failed"</string>
+    
+<string name="text_black" formatted="false">"Black"</string>
+    
+<string name="text_blue" formatted="false">"Blue"</string>
+    
+<string name="text_cancel" formatted="false">"Cancel"</string>
+    
+<string name="text_choose_folder_to_restore_settings" formatted="false">"Choose Folder to Restore Settings"</string>
+    
+<string name="text_could_not_decode_image_file" formatted="false">"Could not decode image file."</string>
+    
+<string name="text_could_not_load_selected_image" formatted="false">"Could not load selected image."</string>
+    
+<string name="text_dark" formatted="false">"Dark"</string>
+    
+<string name="text_down" formatted="false">"Down"</string>
+    
+<string name="text_download" formatted="false">"Download"</string>
+    
+<string name="text_grant_all_files_access" formatted="false">"Grant All Files Access…"</string>
+    
+<string name="text_grant_storage_access" formatted="false">"Grant Storage Access…"</string>
+    
+<string name="text_gray" formatted="false">"Gray"</string>
+    
+<string name="text_green" formatted="false">"Green"</string>
+    
+<string name="text_images" formatted="false">"images"</string>
+    
+<string name="text_indigo" formatted="false">"Indigo"</string>
+    
+<string name="text_internal_storage" formatted="false">"Internal Storage"</string>
+    
+<string name="text_left" formatted="false">"Left"</string>
+    
+<string name="text_move_icon" formatted="false">"Move icon"</string>
+    
+<string name="text_no_images_in_this_folder_open_a_subfolde" formatted="false">"No images in this folder (open a subfolder below)"</string>
+    
+<string name="text_no_settings_backup_json_found_in_this_fo" formatted="false">"No settings backup (.json) found in this folder"</string>
+    
+<string name="text_no_system_file_picker_available_on_this" formatted="false">"No system file picker available on this TV."</string>
+    
+<string name="text_not_selected" formatted="false">"Not selected"</string>
+    
+<string name="text_ok" formatted="false">"OK"</string>
+    
+<string name="text_open_system_file_picker" formatted="false">"Open System File Picker…"</string>
+    
+<string name="text_orange" formatted="false">"Orange"</string>
+    
+<string name="text_pictures" formatted="false">"Pictures"</string>
+    
+<string name="text_pink" formatted="false">"Pink"</string>
+    
+<string name="text_preview" formatted="false">"Preview"</string>
+    
+<string name="text_purple" formatted="false">"Purple"</string>
+    
+<string name="text_red" formatted="false">"Red"</string>
+    
+<string name="text_reddit_wallpapers" formatted="false">"Reddit Wallpapers"</string>
+    
+<string name="text_reset_a1f27d" formatted="false">"Reset"</string>
+    
+<string name="text_restore_failed" formatted="false">"Restore Failed"</string>
+    
+<string name="text_right" formatted="false">"Right"</string>
+    
+<string name="text_settings_backed_up" formatted="false">"Settings Backed Up"</string>
+    
+<string name="text_settings_restored" formatted="false">"Settings Restored"</string>
+    
+<string name="text_shuffle_folder_dc8ec3" formatted="false">"Shuffle Folder"</string>
+    
+<string name="text_single_multi_wallpapers" formatted="false">"Single / Multi Wallpapers"</string>
+    
+<string name="text_teal" formatted="false">"Teal"</string>
+    
+<string name="text_up" formatted="false">"Up"</string>
+    
+<string name="text_usb_storage" formatted="false">"USB / Storage"</string>
+    
+<string name="text_white" formatted="false">"White"</string>
+    
+<string name="text_yellow" formatted="false">"Yellow"</string>
+    
+<string name="text_zoom" formatted="false">"Zoom"</string>
+    
+<string name="text_zoom_in" formatted="false">"Zoom in"</string>
+    
+<string name="text_zoom_out" formatted="false">"Zoom out"</string>
+    
+<string name="unit_hour_one" formatted="false">"hour"</string>
+    
+<string name="unit_hour_other" formatted="false">"hours"</string>
+    
+<string name="unit_minute_one" formatted="false">"minute"</string>
+    
+<string name="unit_minute_other" formatted="false">"minutes"</string>
+    
+</resources>

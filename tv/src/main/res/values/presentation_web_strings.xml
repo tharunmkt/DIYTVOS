@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_adds_a_presentation_card_to_home" formatted="false">Adds a Presentation card to Home</string>
+    <string name="text_pause" formatted="false">Pause</string>
+    <string name="text_play" formatted="false">Play</string>
+    <string name="text_filter_b3bfd1" formatted="false">Filter</string>
+    <string name="text_done" formatted="false">Done</string>
+    <string name="text_delete" formatted="false">Delete</string>
+    <string name="text_sound" formatted="false">Sound</string>
+    <string name="text_presentation_address_qr_code" formatted="false">Presentation address &amp; QR code</string>
+    <string name="text_presentation_isn_t_on_screen" formatted="false">Presentation isn’t on screen</string>
+    <string name="text_presentation_isn_t_on_screen_start_it_fr" formatted="false">Presentation isn’t on screen; start it from the Home screen</string>
+    <string name="text_presentation_mode" formatted="false">Presentation mode</string>
+    <string name="text_presentation_system" formatted="false">PRESENTATION &amp; SYSTEM</string>
+    <string name="text_turn_on_presentation_mode_first" formatted="false">Turn on Presentation mode first</string>
+    <string name="text_use_presentation" formatted="false">Use Presentation</string>
+    <string name="presentation_video_missing_media">Video slide is missing media</string>
+    <string name="presentation_image_missing_media">Image slide is missing media</string>
+    <string name="presentation_name_required" formatted="false">Playlist name is required</string>
+    <string name="presentation_name_too_long" formatted="false">Playlist name must be 80 characters or fewer</string>
+    <string name="presentation_duplicate_id" formatted="false">Slide %1$d has a duplicate id</string>
+    <string name="presentation_invalid_duration" formatted="false">Slide %1$d duration must be between 1 and 86,400 seconds</string>
+    <string name="presentation_negative_order" formatted="false">Slide %1$d order must not be negative</string>
+    <string name="presentation_media_required" formatted="false">Slide %1$d requires a media item</string>
+    <string name="presentation_invalid_url" formatted="false">Slide %1$d webpage URL must start with http:// or https://</string>
+    <string name="presentation_invalid_scroll_speed" formatted="false">Slide %1$d webpage scroll speed must be between 5 and 1,000 px/s</string>
+    <string name="presentation_invalid_wait" formatted="false">Slide %1$d webpage wait time must be between 0 and 300 seconds</string>
+    <string name="presentation_type_required" formatted="false">Slide type is required</string>
+    <string name="text_unexpected_server_error" formatted="false">Unexpected server error</string>
+    <string name="text_that_pin_doesn_t_match_the_one_on_the_tv" formatted="false">That PIN doesn’t match the one on the TV</string>
+    <string name="text_pair_with_the_tv_pin_first" formatted="false">Pair with the TV PIN first</string>
+    <string name="text_media_item_not_found" formatted="false">Media item not found</string>
+    <string name="text_default_playlist_cannot_be_deleted" formatted="false">Default playlist cannot be deleted</string>
+    <string name="text_unsupported_playback_command" formatted="false">Unsupported playback command</string>
+    <string name="text_endpoint_not_found" formatted="false">Endpoint not found</string>
+    <string name="text_upload_form_field_named_file_is_required" formatted="false">Upload form field named file is required</string>
+    <string name="text_nothing_to_present_yet" formatted="false">Nothing to present yet</string>
+    <string name="text_add_images_videos_or_webpages_from_a_pho" formatted="false">Add images, videos or webpages from a phone or computer</string>
+    <string name="text_send_to_this_tv_f2720f" formatted="false">Send to this TV</string>
+    <string name="text_scan_the_code_or_open_this_address_on_a" formatted="false">Scan the code or open this address on a phone or computer:</string>
+    <string name="text_pairing_code_216a41" formatted="false">PAIRING CODE</string>
+    <string name="text_press_back_again_to_exit" formatted="false">Press Back again to exit</string>
+    <string name="text_playing" formatted="false">Playing</string>
+    <string name="text_paused" formatted="false">Paused</string>
+    <string name="text_webpage_failed_to_load_1_s" formatted="false">Webpage failed to load: %1$s</string>
+    <string name="text_webpage_slide_is_missing_a_url" formatted="false">Webpage slide is missing a URL</string>
+    <string name="text_video_failed_1_s_media_error_2_d_3_d" formatted="false">Video failed (%1$s): media error %2$d (%3$d)</string>
+    <string name="text_video_failed_1_s_2_s" formatted="false">Video failed (%1$s): %2$s</string>
+    <string name="text_media_file_is_missing_for_slide" formatted="false">Media file is missing for this slide</string>
+    <string name="text_no_enabled_slides_in_the_active_playlist" formatted="false">No enabled slides in the active playlist</string>
+    <string name="text_skipping_this_slide" formatted="false">Skipping this slide</string>
+
+    <string name="presentation_web_presentation_tvos_launcher_c959811f" formatted="false">Presentation · tvOS Launcher</string>
+    <string name="presentation_web_pair_with_your_tv_72e248d6" formatted="false">Pair with your TV</string>
+    <string name="presentation_web_enter_the_6_digit_code_shown_on_the_tv_5bdd16e7" formatted="false">Enter the 6-digit code shown on the TV.</string>
+    <string name="presentation_web_pairing_code_1c5ea2f7" formatted="false">Pairing code</string>
+    <string name="presentation_web_digit_1_ae93e575" formatted="false">Digit 1</string>
+    <string name="presentation_web_digit_2_beadac2c" formatted="false">Digit 2</string>
+    <string name="presentation_web_digit_3_f8b74e73" formatted="false">Digit 3</string>
+    <string name="presentation_web_digit_4_c36fd656" formatted="false">Digit 4</string>
+    <string name="presentation_web_digit_5_9d7fe2d6" formatted="false">Digit 5</string>
+    <string name="presentation_web_digit_6_a4865e85" formatted="false">Digit 6</string>
+    <string name="presentation_web_pair_989da04b" formatted="false">Pair</string>
+    <string name="presentation_web_can_t_see_the_code_on_the_tv_open_presentatio_8ebb1347" formatted="false">Can’t see the code? On the TV, open Presentation and press ▲ on the remote.</string>
+    <string name="presentation_web_sections_9bae918a" formatted="false">Sections</string>
+    <string name="presentation_web_library_dc20b3d5" formatted="false">Library</string>
+    <string name="presentation_web_playlist_7af36c50" formatted="false">Playlist</string>
+    <string name="presentation_web_forget_this_browser_94e93346" formatted="false">Forget this browser</string>
+    <string name="presentation_web_unpair_10be2fd8" formatted="false">Unpair</string>
+    <string name="presentation_web_now_playing_on_tv_abe04c28" formatted="false">Now playing on TV</string>
+    <string name="presentation_web_connecting_72021eb7" formatted="false">Connecting…</string>
+    <string name="presentation_web_previous_slide_bfb54922" formatted="false">Previous slide</string>
+    <string name="presentation_web_next_slide_cdc93d1c" formatted="false">Next slide</string>
+    <string name="presentation_web_start_over_5eed7e9f" formatted="false">Start over</string>
+    <string name="presentation_web_show_the_address_and_code_on_the_tv_120c6380" formatted="false">Show the address and code on the TV</string>
+    <string name="presentation_web_show_code_on_tv_4bb6f289" formatted="false">Show code on TV</string>
+    <string name="presentation_web_drop_images_or_videos_here_02e76e67" formatted="false">Drop images or videos here</string>
+    <string name="presentation_web_or_link_uploads_go_straight_to_the_tv_80b3ef38" formatted="false">or {link} · uploads go straight to the TV</string>
+    <string name="presentation_web_choose_files_70deb128" formatted="false">choose files</string>
+    <string name="presentation_web_all_a52ace42" formatted="false">All</string>
+    <string name="presentation_web_images_be7e2f20" formatted="false">Images</string>
+    <string name="presentation_web_videos_c9a96394" formatted="false">Videos</string>
+    <string name="presentation_web_add_slide_51dd24ab" formatted="false">Add Slide</string>
+    <string name="presentation_web_from_library_b5e37739" formatted="false">From Library…</string>
+    <string name="presentation_web_webpage_b1c356d7" formatted="false">Webpage…</string>
+    <string name="presentation_web_slides_a0ffe381" formatted="false">Slides</string>
+    <string name="presentation_web_drag_to_reorder_ef86a0ed" formatted="false">Drag to reorder</string>
+    <string name="presentation_web_slide_settings_430bbbc9" formatted="false">Slide settings</string>
+    <string name="presentation_web_no_slides_yet_b0e09084" formatted="false">No slides yet</string>
+    <string name="presentation_web_add_images_or_videos_from_your_library_or_a_w_78c8f641" formatted="false">Add images or videos from your Library, or a webpage. Slides play in order and loop.</string>
+    <string name="presentation_web_add_webpage_fff7d0f1" formatted="false">Add Webpage</string>
+    <string name="presentation_web_add_from_library_e9a0efb1" formatted="false">Add from Library</string>
+    <string name="presentation_web_unsaved_changes_a710c2b9" formatted="false">Unsaved changes</string>
+    <string name="presentation_web_revert_0026c505" formatted="false">Revert</string>
+    <string name="presentation_web_save_to_tv_46bc0108" formatted="false">Save to TV</string>
+    <string name="presentation_web_paired_with_the_tv_2a24e68a" formatted="false">Paired with the TV</string>
+    <string name="presentation_web_not_on_screen_797f0f00" formatted="false">Not on screen</string>
+    <string name="presentation_web_open_presentation_on_the_tv_or_turn_on_start_09099f48" formatted="false">Open Presentation on the TV, or turn on “Start on boot” in Settings.</string>
+    <string name="presentation_web_nothing_playing_05aed12e" formatted="false">Nothing playing</string>
+    <string name="presentation_web_add_slides_in_playlist_then_save_to_tv_34d9de3a" formatted="false">Add slides in Playlist, then Save to TV.</string>
+    <string name="presentation_web_skipping_dc5420d3" formatted="false">Skipping</string>
+    <string name="presentation_web_starting_aeed4d26" formatted="false">Starting</string>
+    <string name="presentation_web_label_slide_n_of_count_4197ebe9" formatted="false">{label} · Slide {n} of {count}</string>
+    <string name="presentation_web_no_files_yet_drop_images_or_videos_above_3bfd937b" formatted="false">No files yet. Drop images or videos above.</string>
+    <string name="presentation_web_no_images_yet_c397a5b4" formatted="false">No images yet.</string>
+    <string name="presentation_web_no_videos_yet_1151b358" formatted="false">No videos yet.</string>
+    <string name="presentation_web_video_d534be82" formatted="false">Video</string>
+    <string name="presentation_web_image_1aa4cb0b" formatted="false">Image</string>
+    <string name="presentation_web_file_50009ce1" formatted="false">File</string>
+    <string name="presentation_web_add_to_playlist_f659f573" formatted="false">Add to Playlist</string>
+    <string name="presentation_web_delete_name_3cf8146e" formatted="false">Delete {name}</string>
+    <string name="presentation_web_delete_name_8e13216a" formatted="false">Delete “{name}”?</string>
+    <string name="presentation_web_it_will_be_removed_from_the_tv_along_with_any_f1383104" formatted="false">It will be removed from the TV, along with any slides that use it.</string>
+    <string name="presentation_web_deleted_b48ff39c" formatted="false">Deleted</string>
+    <string name="presentation_web_only_images_and_videos_can_be_uploaded_7cf8003d" formatted="false">Only images and videos can be uploaded</string>
+    <string name="presentation_web_waiting_612ffc5c" formatted="false">Waiting…</string>
+    <string name="presentation_web_pct_of_size_7b41a303" formatted="false">{pct}% of {size}</string>
+    <string name="presentation_web_uploaded_3cc3767e" formatted="false">Uploaded</string>
+    <string name="presentation_web_upload_failed_6efc5d27" formatted="false">Upload failed</string>
+    <string name="presentation_web_name_uploaded_2ba2624a" formatted="false">{name} uploaded</string>
+    <string name="presentation_web_n_files_uploaded_862e4840" formatted="false">{n} files uploaded</string>
+    <string name="presentation_web_ok_uploaded_failed_failed_f434f81f" formatted="false">{ok} uploaded, {failed} failed</string>
+    <string name="presentation_web_n_uploads_failed_54a17745" formatted="false">{n} uploads failed</string>
+    <string name="presentation_web_upload_failed_status_08b501ad" formatted="false">Upload failed ({status})</string>
+    <string name="presentation_web_upload_failed_check_the_tv_is_on_and_on_the_s_5574c47b" formatted="false">Upload failed. Check the TV is on and on the same network.</string>
+    <string name="presentation_web_webpage_dccfc4ad" formatted="false">Webpage</string>
+    <string name="presentation_web_missing_file_693f5909" formatted="false">Missing file</string>
+    <string name="presentation_web_slide_n_title_beab46ed" formatted="false">Slide {n}: {title}</string>
+    <string name="presentation_web_on_tv_7001d394" formatted="false">On TV</string>
+    <string name="presentation_web_scroll_291873e3" formatted="false">Scroll</string>
+    <string name="presentation_web_no_address_yet_7a908fce" formatted="false">No address yet</string>
+    <string name="presentation_web_shown_on_the_tv_as_a_1920_px_wide_page_84248c8b" formatted="false">Shown on the TV as a 1920-px-wide page</string>
+    <string name="presentation_web_shown_on_the_tv_as_a_1920_px_wide_page_scroll_71ebcb30" formatted="false">Shown on the TV as a 1920-px-wide page, scrolling down</string>
+    <string name="presentation_web_choose_another_file_for_this_slide_9084e548" formatted="false">Choose another file for this slide.</string>
+    <string name="presentation_web_n_of_count_03e1f091" formatted="false">{n} of {count}</string>
+    <string name="presentation_web_on_tv_now_4b481d71" formatted="false">On TV now</string>
+    <string name="presentation_web_hidden_7e6fefff" formatted="false">Hidden</string>
+    <string name="presentation_web_webpage_address_c02cb87f" formatted="false">Webpage address</string>
+    <string name="presentation_web_auto_scroll_30fb5ec8" formatted="false">Auto-scroll</string>
+    <string name="presentation_web_scroll_speed_2632882d" formatted="false">Scroll speed</string>
+    <string name="presentation_web_pause_on_each_screen_d6a984d0" formatted="false">Pause on each screen</string>
+    <string name="presentation_web_n_px_s_e1159729" formatted="false">{n} px/s</string>
+    <string name="presentation_web_n_s_8e6df4a0" formatted="false">{n} s</string>
+    <string name="presentation_web_s_043a7187" formatted="false">s</string>
+    <string name="presentation_web_time_on_screen_9fa05c65" formatted="false">Time on screen</string>
+    <string name="presentation_web_plays_to_the_end_194589fa" formatted="false">Plays to the end</string>
+    <string name="presentation_web_until_it_reaches_the_bottom_f3c94373" formatted="false">Until it reaches the bottom</string>
+    <string name="presentation_web_5_seconds_less_bccb7d2e" formatted="false">5 seconds less</string>
+    <string name="presentation_web_5_seconds_more_0ff54420" formatted="false">5 seconds more</string>
+    <string name="presentation_web_seconds_381a8e96" formatted="false">Seconds</string>
+    <string name="presentation_web_playback_2db1db07" formatted="false">Playback</string>
+    <string name="presentation_web_fit_9f872ed4" formatted="false">Fit</string>
+    <string name="presentation_web_contain_e534a2c2" formatted="false">Contain</string>
+    <string name="presentation_web_cover_fa8d8456" formatted="false">Cover</string>
+    <string name="presentation_web_fill_033955d4" formatted="false">Fill</string>
+    <string name="presentation_web_show_all_of_it_8b61252d" formatted="false">Show all of it</string>
+    <string name="presentation_web_fill_the_screen_cropping_edges_3c4d2350" formatted="false">Fill the screen, cropping edges</string>
+    <string name="presentation_web_stretch_to_the_screen_0e4fa364" formatted="false">Stretch to the screen</string>
+    <string name="presentation_web_play_sound_017e4fd8" formatted="false">Play sound</string>
+    <string name="presentation_web_show_this_slide_47e42125" formatted="false">Show this slide</string>
+    <string name="presentation_web_earlier_e10ae990" formatted="false">Earlier</string>
+    <string name="presentation_web_later_73b6e48a" formatted="false">Later</string>
+    <string name="presentation_web_remove_slide_913ae394" formatted="false">Remove Slide</string>
+    <string name="presentation_web_only_images_and_videos_can_be_slides_11e3db96" formatted="false">Only images and videos can be slides</string>
+    <string name="presentation_web_slide_added_save_to_tv_when_ready_ac4d8f72" formatted="false">Slide added — Save to TV when ready</string>
+    <string name="presentation_web_the_page_opens_full_screen_on_the_tv_and_scro_cd0e902c" formatted="false">The page opens full screen on the TV and scrolls down slowly. You can change scrolling in the slide’s settings.</string>
+    <string name="presentation_web_webpage_address_must_start_with_http_or_https_10e086d4" formatted="false">Webpage address must start with http:// or https://</string>
+    <string name="presentation_web_your_library_is_empty_upload_images_or_videos_1b1e7e11" formatted="false">Your Library is empty. Upload images or videos first.</string>
+    <string name="presentation_web_saving_23e39291" formatted="false">Saving…</string>
+    <string name="presentation_web_saved_now_playing_on_the_tv_53e2afb1" formatted="false">Saved — now playing on the TV</string>
+    <string name="presentation_web_showing_the_address_and_code_on_the_tv_7b38bbb2" formatted="false">Showing the address and code on the TV</string>
+    <string name="presentation_web_slide_n_time_on_screen_must_be_at_least_1_sec_33e688bf" formatted="false">Slide {n}: time on screen must be at least 1 second.</string>
+    <string name="presentation_web_slide_n_webpage_address_must_start_with_http_c20d1c1c" formatted="false">Slide {n}: webpage address must start with http:// or https://.</string>
+    <string name="presentation_web_slide_n_scroll_speed_must_be_between_5_and_10_7bf1f5cf" formatted="false">Slide {n}: scroll speed must be between 5 and 1000.</string>
+    <string name="presentation_web_slide_n_pause_must_be_between_0_and_300_secon_ee5928bf" formatted="false">Slide {n}: pause must be between 0 and 300 seconds.</string>
+    <string name="presentation_web_slide_n_choose_a_file_ce3b2b2e" formatted="false">Slide {n}: choose a file.</string>
+    <string name="presentation_web_slide_n_uses_a_deleted_file_59410ac6" formatted="false">Slide {n}: uses a deleted file.</string>
+    <string name="presentation_web_you_have_unsaved_playlist_changes_leave_anywa_794f9b62" formatted="false">You have unsaved playlist changes. Leave anyway?</string>
+    <string name="presentation_web_video_plays_to_the_end_d1317306" formatted="false">Video · plays to the end</string>
+    <string name="presentation_web_image_d_a95fd646" formatted="false">Image · {d}</string>
+    <string name="presentation_web_webpage_auto_scroll_7b4685ed" formatted="false">Webpage · auto-scroll</string>
+    <string name="presentation_web_webpage_d_5742e375" formatted="false">Webpage · {d}</string>
+    <string name="presentation_web_empty_c6c094bc" formatted="false">Empty</string>
+    <string name="presentation_web_loop_d_af1a13c7" formatted="false">Loop {d}</string>
+    <string name="presentation_web_base_n_video_scroll_109344e2" formatted="false">{base} + {n} video/scroll</string>
+    <string name="presentation_web_request_failed_status_d5f9abf9" formatted="false">Request failed ({status})</string>
+    <string name="presentation_web_pair_this_browser_again_with_the_code_on_the_36a7b9e9" formatted="false">Pair this browser again with the code on the TV.</string>
+    <string name="presentation_web_something_went_wrong_ab827e3f" formatted="false">Something went wrong</string>
+    <string name="presentation_web_s_s_07f67a15" formatted="false">{s}s</string>
+    <string name="presentation_web_m_m_79989309" formatted="false">{m}m</string>
+    <string name="presentation_web_m_m_s_s_53e20375" formatted="false">{m}m {s}s</string>
+</resources>
