@@ -4513,7 +4513,7 @@ class MainActivity : Activity() {
     }
 
     internal fun isSettings(e: AppEntry): Boolean =
-        SETTINGS_KEY == e.key || TV_SETTINGS == e.pkg || PRESENT_KEY == e.key
+        SETTINGS_KEY == e.key || TV_SETTINGS == e.pkg
 
     internal fun addInputsEntry() {
         val e = AppEntry()
@@ -4976,14 +4976,17 @@ class MainActivity : Activity() {
         )
 
         if (panel != null) {
+            val maxH = (screenH - dp(100)).coerceAtLeast(dp(250))
             val plp = panel.layoutParams as? FrameLayout.LayoutParams
                 ?: FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT
+                    dp(380),
+                    maxH
                 )
             plp.gravity = Gravity.TOP or Gravity.END
             plp.topMargin = dp(58)
             plp.rightMargin = dockOuter
+            plp.height = maxH
+            panel.layoutParams = plp
             layer.addView(panel, plp)
         }
 

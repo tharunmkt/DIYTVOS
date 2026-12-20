@@ -101,7 +101,7 @@ public final class Presenter {
         }
     }
 
-    static synchronized void stop() {
+    public static synchronized void stop() {
         if (server != null) server.stop();
     }
 

@@ -76,7 +76,9 @@ object LocalAdb {
 }
 
 object AppUpdater {
-    @JvmStatic fun cleanupUpdatesFolderOnStartup(context: Context) {}
+    @JvmStatic fun cleanupUpdatesFolderOnStartup(context: Context) {
+        UpdateCenterEngine.cleanupOldDownloads(context)
+    }
     @JvmStatic fun checkAutoUpdateIfNeeded(context: Context) {}
 }
 

@@ -1,0 +1,54 @@
+{
+  "catalog_version": "1.0",
+  "updated_at": "2026-03-01",
+  "extensions": [
+    {
+      "id": "ext_cyberpunk_neon",
+      "name": "Cyberpunk Neon Theme",
+      "version": "1.0.0",
+      "minLauncherApi": 2.0,
+      "category": "THEME",
+      "developer": "tharunmkt",
+      "developerGithub": "https://github.com/tharunmkt",
+      "description": "Vibrant cyan & magenta neon accents for DIYTVOS launcher.",
+      "downloadUrl": "https://raw.githubusercontent.com/tharunmkt/DIYTVOS/main/community/catalog/themes/cyberpunk.json",
+      "sizeKb": 12,
+      "iconGlyph": "🎨",
+      "rating": 4.9,
+      "reviewCount": 24,
+      "capabilities": ["THEME_ACCESS"]
+    },
+    {
+      "id": "ext_world_clock",
+      "name": "World Clock Dashboard Widget",
+      "version": "1.0.0",
+      "minLauncherApi": 2.0,
+      "category": "WIDGET",
+      "developer": "DIYTVOS Community",
+      "developerGithub": "https://github.com/tharunmkt/DIYTVOS",
+      "description": "Displays live multi-timezone clocks on the home dashboard.",
+      "downloadUrl": "https://raw.githubusercontent.com/tharunmkt/DIYTVOS/main/community/catalog/widgets/world_clock.json",
+      "sizeKb": 18,
+      "iconGlyph": "🧩",
+      "rating": 4.7,
+      "reviewCount": 15,
+      "capabilities": ["DASHBOARD_WIDGET"]
+    },
+    {
+      "id": "ext_tech_news_feed",
+      "name": "Tech & Innovation News Feed",
+      "version": "1.0.0",
+      "minLauncherApi": 2.0,
+      "category": "CONTENT",
+      "developer": "DIYTVOS Core",
+      "developerGithub": "https://github.com/tharunmkt/DIYTVOS",
+      "description": "Curated technology news and update stories.",
+      "downloadUrl": "https://raw.githubusercontent.com/tharunmkt/DIYTVOS/main/community/catalog/content-providers/tech_news.json",
+      "sizeKb": 14,
+      "iconGlyph": "📰",
+      "rating": 4.8,
+      "reviewCount": 19,
+      "capabilities": ["CONTENT_PROVIDER", "NETWORK_ACCESS"]
+    }
+  ]
+}

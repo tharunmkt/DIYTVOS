@@ -1,0 +1,13 @@
+{
+  "id": "sample_tech_news",
+  "name": "Sample Tech News Feed",
+  "version": "1.0.0",
+  "minLauncherApi": 2.0,
+  "category": "CONTENT",
+  "developer": "DIYTVOS Core",
+  "description": "Curated technology news and update stories.",
+  "capabilities": [
+    "CONTENT_PROVIDER",
+    "NETWORK_ACCESS"
+  ]
+}

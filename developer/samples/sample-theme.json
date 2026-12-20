@@ -1,0 +1,12 @@
+{
+  "id": "theme_cyberpunk_neon",
+  "name": "Cyberpunk Neon 2077 Theme",
+  "version": "1.0.0",
+  "minLauncherApi": 2.0,
+  "category": "THEME",
+  "developer": "DIYTVOS Community",
+  "description": "Vibrant cyan & magenta neon accents",
+  "capabilities": [
+    "THEME_ACCESS"
+  ]
+}

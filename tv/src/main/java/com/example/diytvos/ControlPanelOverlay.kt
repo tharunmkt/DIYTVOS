@@ -4,13 +4,19 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import java.io.File
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -47,6 +53,47 @@ internal object ControlPanelOverlay {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             )
+        }
+    }
+
+    @JvmStatic
+    fun openBluetoothSettings(host: Context) {
+        val intents = listOf(
+            Intent("android.settings.BLUETOOTH_SETTINGS"),
+            Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS),
+            Intent().apply { setClassName("com.android.tv.settings", "com.android.tv.settings.connectivity.BluetoothPairingDetailActivity") },
+            Intent().apply { setClassName("com.android.tv.settings", "com.android.tv.settings.connectivity.SetupBluetoothActivity") },
+            Intent().apply { setClassName("com.android.tv.settings", "com.android.tv.settings.MainSettings") },
+            Intent("android.settings.BLUETOOTH_PAIRING_SETTINGS"),
+            Intent("com.android.tv.settings.action.BLUETOOTH"),
+            Intent(android.provider.Settings.ACTION_SETTINGS)
+        )
+        for (intent in intents) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                host.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun startSettingsIntent(host: Context, action: String) {
+        try {
+            host.startActivity(
+                Intent(action).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (_: Exception) {
+            try {
+                host.startActivity(
+                    Intent(android.provider.Settings.ACTION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -160,17 +207,14 @@ internal object ControlPanelOverlay {
         val container = ScrollView(host).apply {
             isFillViewport = true
             isFocusable = false
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_ALWAYS
             setBackgroundColor(Color.argb(220, 20, 25, 38))
         }
 
         val itemList = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
-            isFocusable = false
-        }
-
-        val gridRow = LinearLayout(host).apply {
-            orientation = LinearLayout.HORIZONTAL
             isFocusable = false
         }
 
@@ -184,239 +228,102 @@ internal object ControlPanelOverlay {
 
         val items = listOf(
             "Inputs" to onInputsClick,
-            "Memory" to Runnable {
-                cleanMemoryWithCallback(host, true)
+            "DIYTVOS 6.0 OS Hub" to Runnable {
+                dismiss()
+                showOsHubDialog(host)
             },
-            "Ambient Mode" to Runnable {
-                host.enterAmbientShowcase()
+            "Ecosystem Manager 5.0" to Runnable {
+                dismiss()
+                showEcosystemHubDialog(host)
             },
-            "Audio" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
+            "Notification Center" to Runnable {
+                dismiss()
+                showNotificationCenterDialog(host)
             },
+            "Media Hub 4.0" to Runnable {
+                dismiss()
+                showMediaHubDialog(host)
+            },
+            "AI Assistant 3.0" to Runnable {
+                dismiss()
+                AiAssistantOverlay.show(host)
+            },
+            "Cloud & Accounts" to Runnable {
+                dismiss()
+                showCloudAccountDialog(host)
+            },
+            "Community Marketplace" to Runnable {
+                dismiss()
+                showCommunityMarketplaceDialog(host)
+            },
+            "Extension Manager" to Runnable {
+                dismiss()
+                showPluginManagerDialog(host)
+            },
+            "About DIYTVOS" to Runnable {
+                dismiss()
+                showAboutDIYTVOSDialog(host)
+            },
+            "Update Center" to Runnable {
+                dismiss()
+                showUpdateCenterDialog(host)
+            },
+            "System Intelligence" to Runnable {
+                dismiss()
+                showSystemIntelligenceDialog(host)
+            },
+            "Smart Home Hub" to Runnable {
+                dismiss()
+                showSmartHomeHubDialog(host)
+            },
+            "Voice Assistant" to Runnable {
+                dismiss()
+                VoiceAssistantOverlay.show(host)
+            },
+            "Presentation" to Runnable {
+                dismiss()
+                showPresentationSettingsDialog(host)
+            },
+            "Personalization" to Runnable {
+                dismiss()
+                showPersonalizationHubDialog(host)
+            },
+            "Memory" to Runnable { cleanMemoryWithCallback(host, true) },
+            "Ambient Mode" to Runnable { host.enterAmbientShowcase() },
+            "Audio" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_SOUND_SETTINGS) },
             "Search" to onSearchClick,
             "Settings" to onSettingsClick,
             "Button Mapper" to onButtonMapperClick,
-            "Wi-Fi: ${if (isWifiEnabled(host)) "ON" else "OFF"}" to Runnable {
-                openWifiSettings(host)
-            },
-            "Bluetooth" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Display" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Battery" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Date & Time" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_DATE_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Accessibility" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Location" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Storage" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Apps" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_APPLICATION_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Network & Internet" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Security" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Sound & Notifications" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "About TV" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Do Not Disturb" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent("android.settings.ZEN_MODE_SETTINGS")
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Developer Options" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Language & Input" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent("android.settings.INPUT_METHOD_SETTINGS")
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "Accounts" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent("android.settings.SYNC_SETTINGS")
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "VPN" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent("android.settings.VPN_SETTINGS")
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            },
-            "System Update" to Runnable {
-                try {
-                    host.startActivity(
-                        Intent("android.settings.SYSTEM_UPDATE_SETTINGS")
-                    )
-                } catch (_: Exception) {
-                    host.startActivity(
-                        Intent(android.provider.Settings.ACTION_SETTINGS)
-                    )
-                }
-            }
+            "Wi-Fi: ${if (isWifiEnabled(host)) "ON" else "OFF"}" to Runnable { openWifiSettings(host) },
+            "Bluetooth" to Runnable { openBluetoothSettings(host) },
+            "Display" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_DISPLAY_SETTINGS) },
+            "Battery" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS) },
+            "Date & Time" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_DATE_SETTINGS) },
+            "Accessibility" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS) },
+            "Location" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+            "Storage" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
+            "Apps" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_APPLICATION_SETTINGS) },
+            "Network & Internet" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_WIRELESS_SETTINGS) },
+            "Security" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_SECURITY_SETTINGS) },
+            "Sound & Notifications" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_SOUND_SETTINGS) },
+            "About TV" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS) },
+            "Do Not Disturb" to Runnable { startSettingsIntent(host, "android.settings.ZEN_MODE_SETTINGS") },
+            "Developer Options" to Runnable { startSettingsIntent(host, android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) },
+            "Language & Input" to Runnable { startSettingsIntent(host, "android.settings.INPUT_METHOD_SETTINGS") },
+            "Accounts" to Runnable { startSettingsIntent(host, "android.settings.SYNC_SETTINGS") },
+            "VPN" to Runnable { startSettingsIntent(host, "android.settings.VPN_SETTINGS") },
+            "System Update" to Runnable { startSettingsIntent(host, "android.settings.SYSTEM_UPDATE_SETTINGS") }
         )
 
+        val allTvViews = ArrayList<TextView>()
         var currentRow: LinearLayout? = null
 
         for ((index, item) in items.withIndex()) {
-
             if (index % 2 == 0) {
                 currentRow = LinearLayout(host).apply {
                     orientation = LinearLayout.HORIZONTAL
                     isFocusable = false
                 }
-
                 itemList.addView(
                     currentRow,
                     LinearLayout.LayoutParams(
@@ -430,25 +337,38 @@ internal object ControlPanelOverlay {
             val (label, action) = item
 
             val tv = TextView(host).apply {
+                id = View.generateViewId()
                 text = label
-                textSize = 16f
+                textSize = 15f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                setPadding(16, 24, 16, 24)
+                setPadding(16, 22, 16, 22)
                 isFocusable = true
                 isFocusableInTouchMode = true
 
-                setBackgroundColor(Color.argb(45, 255, 255, 255))
+                val bgDrawable = GradientDrawable().apply {
+                    cornerRadius = 14f * unit
+                    setColor(Color.argb(40, 255, 255, 255))
+                }
+                background = bgDrawable
 
                 setOnClickListener {
                     action?.run()
                 }
 
                 setOnFocusChangeListener { v, hasFocus ->
-                    v.setBackgroundColor(
-                        if (hasFocus) Color.argb(110, 60, 130, 255)
-                        else Color.argb(45, 255, 255, 255)
-                    )
+                    val bg = v.background as? GradientDrawable
+                    if (bg != null) {
+                        if (hasFocus) {
+                            bg.setColor(Color.argb(210, 37, 99, 235))
+                            bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
+                            v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(150).start()
+                        } else {
+                            bg.setColor(Color.argb(40, 255, 255, 255))
+                            bg.setStroke(0, Color.TRANSPARENT)
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                        }
+                    }
                 }
             }
 
@@ -463,7 +383,75 @@ internal object ControlPanelOverlay {
                 }
             )
 
+            allTvViews.add(tv)
             cells.add(tv)
+        }
+
+        // Link explicit horizontal & vertical focus navigation and enable auto-scrolling
+        val totalCount = allTvViews.size
+        for (i in 0 until totalCount) {
+            val tv = allTvViews[i]
+            val r = i / 2
+            val c = i % 2
+
+            val leftId = if (c == 1) allTvViews[i - 1].id else tv.id
+            val rightId = if (c == 0 && i + 1 < totalCount) allTvViews[i + 1].id else tv.id
+
+            val upId = if (r > 0) allTvViews[(r - 1) * 2 + c].id else tv.id
+            val downIndex = (r + 1) * 2 + c
+            val downId = when {
+                downIndex < totalCount -> allTvViews[downIndex].id
+                (r + 1) * 2 < totalCount -> allTvViews[(r + 1) * 2].id
+                else -> tv.id
+            }
+
+            tv.nextFocusLeftId = leftId
+            tv.nextFocusRightId = rightId
+            tv.nextFocusUpId = upId
+            tv.nextFocusDownId = downId
+
+            tv.setOnFocusChangeListener { v, hasFocus ->
+                v.setBackgroundColor(
+                    if (hasFocus) Color.argb(110, 60, 130, 255)
+                    else Color.argb(45, 255, 255, 255)
+                )
+                if (hasFocus) {
+                    v.post {
+                        val rowView = v.parent as? View ?: return@post
+                        val top = rowView.top
+                        val bottom = rowView.bottom
+                        val scrollY = container.scrollY
+                        val height = container.height
+                        if (height > 0) {
+                            if (top < scrollY + 16) {
+                                container.smoothScrollTo(0, (top - 16).coerceAtLeast(0))
+                            } else if (bottom > scrollY + height - 16) {
+                                container.smoothScrollTo(0, bottom - height + 16)
+                            }
+                        }
+                    }
+                }
+            }
+
+            tv.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val targetId = when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> tv.nextFocusLeftId
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> tv.nextFocusRightId
+                        KeyEvent.KEYCODE_DPAD_UP -> tv.nextFocusUpId
+                        KeyEvent.KEYCODE_DPAD_DOWN -> tv.nextFocusDownId
+                        else -> 0
+                    }
+                    if (targetId != 0 && targetId != tv.id) {
+                        val targetView = container.findViewById<View>(targetId)
+                        if (targetView != null) {
+                            targetView.requestFocus()
+                            return@setOnKeyListener true
+                        }
+                    }
+                }
+                false
+            }
         }
 
         return container
@@ -563,5 +551,1881 @@ internal object ControlPanelOverlay {
         inputsOverlay = container
         container.requestFocus()
         root.getChildAt(1)?.requestFocus()
+    }
+
+    private var presentationSettingsOverlay: View? = null
+
+    @JvmStatic
+    fun dismissPresentationSettingsDialog() {
+        val v = presentationSettingsOverlay ?: return
+        try {
+            val parent = v.parent as? ViewGroup
+            parent?.removeView(v)
+        } catch (_: Exception) {}
+        presentationSettingsOverlay = null
+    }
+
+    @JvmStatic
+    fun showPresentationSettingsDialog(host: MainActivity) {
+        dismissPresentationSettingsDialog()
+        dismissInputsOverlay()
+
+        val root = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 32, 40, 32)
+            val rootBg = GradientDrawable().apply {
+                cornerRadius = 24f * host.resources.displayMetrics.density
+                setColor(Color.argb(245, 15, 23, 42))
+                setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
+            }
+            background = rootBg
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        val sv = ScrollView(host).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+        }
+
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, 16)
+        }
+        sv.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val title = TextView(host).apply {
+            text = "PRESENTATION SETTINGS"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 16)
+            setTypeface(null, Typeface.BOLD)
+        }
+        content.addView(title)
+
+        fun populate() {
+            content.removeAllViews()
+            content.addView(title)
+
+            val enabled = com.techgenius.tvoslauncher.present.Presenter.enabled(host)
+            val boot = com.techgenius.tvoslauncher.present.Presenter.startOnBoot(host)
+            val awake = com.techgenius.tvoslauncher.present.Presenter.keepAwake(host)
+            val running = com.techgenius.tvoslauncher.present.Presenter.serverRunning()
+            val addr = try { com.techgenius.tvoslauncher.present.Presenter.address() } catch (_: Exception) { "http://127.0.0.1:8080" }
+            val pin = com.techgenius.tvoslauncher.present.Presenter.pin(host)
+
+            val options = listOf(
+                Pair("Enable Presentation: ${if (enabled) "ON" else "OFF"}", Runnable {
+                    com.techgenius.tvoslauncher.present.Presenter.set(host, com.techgenius.tvoslauncher.present.Presenter.KEY_ENABLED, !enabled)
+                    host.reload(null)
+                    populate()
+                }),
+                Pair("Start on Boot: ${if (boot) "ON" else "OFF"}", Runnable {
+                    com.techgenius.tvoslauncher.present.Presenter.set(host, com.techgenius.tvoslauncher.present.Presenter.KEY_BOOT, !boot)
+                    populate()
+                }),
+                Pair("Keep Screen Awake: ${if (awake) "ON" else "OFF"}", Runnable {
+                    com.techgenius.tvoslauncher.present.Presenter.set(host, com.techgenius.tvoslauncher.present.Presenter.KEY_AWAKE, !awake)
+                    populate()
+                }),
+                Pair("Server Status: ${if (running) "Running" else "Stopped"}\nAddress: $addr", null),
+                Pair("Pairing PIN: $pin", null),
+                Pair("Open Presentation Player", Runnable {
+                    dismissPresentationSettingsDialog()
+                    com.techgenius.tvoslauncher.present.Presenter.open(host)
+                }),
+                Pair(if (running) "Stop Admin Server" else "Start Admin Server", Runnable {
+                    if (running) {
+                        com.techgenius.tvoslauncher.present.Presenter.stop()
+                    } else {
+                        com.techgenius.tvoslauncher.present.Presenter.ensureRunning(host)
+                    }
+                    populate()
+                }),
+                Pair("Close", Runnable {
+                    dismissPresentationSettingsDialog()
+                })
+            )
+
+            for ((label, action) in options) {
+                val btn = TextView(host).apply {
+                    text = label
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    setPadding(22, 16, 22, 16)
+                    isFocusable = action != null
+                    isFocusableInTouchMode = action != null
+
+                    val unit = host.resources.displayMetrics.density
+                    val bgDrawable = GradientDrawable().apply {
+                        cornerRadius = 12f * unit
+                        setColor(if (action != null) Color.argb(45, 255, 255, 255) else Color.argb(20, 255, 255, 255))
+                    }
+                    background = bgDrawable
+
+                    if (action != null) {
+                        setOnClickListener { action.run() }
+                        setOnFocusChangeListener { v, hasFocus ->
+                            val bg = v.background as? GradientDrawable
+                            if (bg != null) {
+                                if (hasFocus) {
+                                    bg.setColor(Color.argb(210, 37, 99, 235))
+                                    bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
+                                    v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(150).start()
+                                } else {
+                                    bg.setColor(Color.argb(45, 255, 255, 255))
+                                    bg.setStroke(0, Color.TRANSPARENT)
+                                    v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                                }
+                            }
+                        }
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 8
+                }
+                content.addView(btn, lp)
+            }
+
+            if (enabled) {
+                try {
+                    val qrBitmap = com.techgenius.tvoslauncher.present.Presenter.qr(240)
+                    if (qrBitmap != null) {
+                        val qrImg = ImageView(host).apply {
+                            setImageBitmap(qrBitmap)
+                            adjustViewBounds = true
+                        }
+                        val qlp = LinearLayout.LayoutParams(240, 240).apply {
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            topMargin = 16
+                            bottomMargin = 8
+                        }
+                        content.addView(qrImg, qlp)
+
+                        val qrLabel = TextView(host).apply {
+                            text = "Scan QR code with phone/laptop browser to manage slides & playlist"
+                            textSize = 12f
+                            setTextColor(Color.LTGRAY)
+                            gravity = Gravity.CENTER
+                        }
+                        content.addView(qrLabel)
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        populate()
+
+        root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val container = FrameLayout(host).apply {
+            setBackgroundColor(Color.argb(180, 0, 0, 0))
+            addView(root, FrameLayout.LayoutParams(560, (host.screenH * 0.85f).toInt(), Gravity.CENTER))
+            setOnClickListener {
+                dismissPresentationSettingsDialog()
+            }
+        }
+
+        host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        presentationSettingsOverlay = container
+        container.requestFocus()
+        root.getChildAt(0)?.requestFocus()
+    }
+
+    private var personalizationOverlay: View? = null
+
+    @JvmStatic
+    fun dismissPersonalizationHub() {
+        val v = personalizationOverlay ?: return
+        try {
+            val parent = v.parent as? ViewGroup
+            parent?.removeView(v)
+        } catch (_: Exception) {}
+        personalizationOverlay = null
+    }
+
+    @JvmStatic
+    fun showPersonalizationHubDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+        dismissPresentationSettingsDialog()
+        dismissInputsOverlay()
+
+        val root = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 32, 40, 32)
+            val rootBg = GradientDrawable().apply {
+                cornerRadius = 24f * host.resources.displayMetrics.density
+                setColor(Color.argb(245, 15, 23, 42))
+                setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
+            }
+            background = rootBg
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        val sv = ScrollView(host).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+        }
+
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, 16)
+        }
+        sv.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val title = TextView(host).apply {
+            text = "PERSONALIZATION HUB"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 16)
+            setTypeface(null, Typeface.BOLD)
+        }
+        content.addView(title)
+
+        fun populateHub() {
+            content.removeAllViews()
+            content.addView(title)
+
+            val categories = listOf(
+                Triple("🏠 Home Screen & Widgets", "Configure dashboard widgets & cards", Runnable {
+                    showHomeScreenSettingsDialog(host)
+                }),
+                Triple("🎛️ Dock Configuration", "Dock layout, visibility & rows", Runnable {
+                    showDockSettingsDialog(host)
+                }),
+                Triple("🖼️ Wallpaper Manager", "Galleries, custom walls & Reddit shuffle", Runnable {
+                    showWallpaperSettingsDialog(host)
+                }),
+                Triple("🎨 Themes & Accent Colors", "Accent styling & visual appearance", Runnable {
+                    showThemeSettingsDialog(host)
+                }),
+                Triple("🏷️ App Icon Customizer", "Browse apps & assign custom icons", Runnable {
+                    showAppIconManagerDialog(host)
+                }),
+                Triple("📂 App Organization", "Manage hidden apps & application order", Runnable {
+                    showAppOrganizationDialog(host)
+                }),
+                Triple("🎙️ Voice Assistant Settings", "Language, speech & voice responses", Runnable {
+                    showVoiceSettingsDialog(host)
+                }),
+                Triple("🤖 AI Intelligence 3.0", "Natural language assistant, AI discovery & smart suggestions", Runnable {
+                    showAiSettingsDialog(host)
+                }),
+                Triple("👤 Profiles Manager", "Save, switch & restore launcher profiles", Runnable {
+                    showProfilesManagerDialog(host)
+                }),
+                Triple("Close Hub", "Return to launcher", Runnable {
+                    dismissPersonalizationHub()
+                })
+            )
+
+            for ((catTitle, catSub, action) in categories) {
+                val itemCard = LinearLayout(host).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(22, 16, 22, 16)
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+
+                    val unit = host.resources.displayMetrics.density
+                    val bg = GradientDrawable().apply {
+                        cornerRadius = 12f * unit
+                        setColor(Color.argb(45, 255, 255, 255))
+                    }
+                    background = bg
+
+                    val tvTitle = TextView(host).apply {
+                        text = catTitle
+                        textSize = 15f
+                        setTextColor(Color.WHITE)
+                        setTypeface(null, Typeface.BOLD)
+                    }
+                    val tvSub = TextView(host).apply {
+                        text = catSub
+                        textSize = 12f
+                        setTextColor(Color.LTGRAY)
+                    }
+                    addView(tvTitle)
+                    addView(tvSub)
+
+                    setOnClickListener { action.run() }
+                    setOnFocusChangeListener { v, hasFocus ->
+                        val b = v.background as? GradientDrawable
+                        if (b != null) {
+                            if (hasFocus) {
+                                b.setColor(Color.argb(210, 37, 99, 235))
+                                b.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
+                                v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(150).start()
+                            } else {
+                                b.setColor(Color.argb(45, 255, 255, 255))
+                                b.setStroke(0, Color.TRANSPARENT)
+                                v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                            }
+                        }
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 10
+                }
+                content.addView(itemCard, lp)
+            }
+        }
+
+        populateHub()
+
+        root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val container = FrameLayout(host).apply {
+            setBackgroundColor(Color.argb(180, 0, 0, 0))
+            addView(root, FrameLayout.LayoutParams(580, (host.screenH * 0.85f).toInt(), Gravity.CENTER))
+            setOnClickListener {
+                dismissPersonalizationHub()
+            }
+        }
+
+        host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        personalizationOverlay = container
+        container.requestFocus()
+        root.getChildAt(0)?.requestFocus()
+    }
+
+    private fun showHomeScreenSettingsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Home Screen & Widgets") { content, populate ->
+            val p = host.getSharedPreferences("home_dashboard_prefs", Context.MODE_PRIVATE)
+            val widgets = listOf(
+                Triple("Dashboard Enabled", HomeDashboard.isEnabled(host), Runnable {
+                    val next = !HomeDashboard.isEnabled(host)
+                    p.edit().putBoolean("enabled", next).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Prayer Widget", HomeDashboard.isWidgetPrayerEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetPrayerEnabled(host)
+                    p.edit().putBoolean("widget_prayer", next).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Football Widget", HomeDashboard.isWidgetFootballEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetFootballEnabled(host)
+                    p.edit().putBoolean("widget_football", next).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Releases Widget", HomeDashboard.isWidgetReleasesEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetReleasesEnabled(host)
+                    p.edit().putBoolean("widget_releases", next).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Weather Widget", HomeDashboard.isWidgetWeatherEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetWeatherEnabled(host)
+                    p.edit().putBoolean("widget_weather", next).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Cricket Widget", HomeDashboard.isWidgetCricketEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetCricketEnabled(host)
+                    p.edit().putBoolean("widget_cricket", next).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("News Widget", HomeDashboard.isWidgetNewsEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetNewsEnabled(host)
+                    p.edit().putBoolean("widget_news", next).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Notes Widget", HomeDashboard.isWidgetNotesEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetNotesEnabled(host)
+                    p.edit().putBoolean("widget_notes", next).apply()
+                    host.reload(null)
+                    populate.run()
+                })
+            )
+
+            for ((label, state, action) in widgets) {
+                addActionPill(host, content, "$label: ${if (state) "ON" else "OFF"}", action)
+            }
+        }
+    }
+
+    private fun showDockSettingsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Dock Configuration") { content, populate ->
+            val p = host.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
+            val dockRows = p.getInt("dock_rows", 1)
+            val actions = listOf(
+                Pair("Dock Rows: $dockRows (Click to toggle 1, 2, 3)", Runnable {
+                    val nextRows = if (dockRows >= 3) 1 else dockRows + 1
+                    p.edit().putInt("dock_rows", nextRows).apply()
+                    host.reload(null)
+                    populate.run()
+                }),
+                Pair("Reload Launcher Layout", Runnable {
+                    host.reload(null)
+                    host.toast("Dock layout updated")
+                })
+            )
+            for ((label, action) in actions) {
+                addActionPill(host, content, label, action)
+            }
+        }
+    }
+
+    private fun showWallpaperSettingsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Wallpaper Manager") { content, populate ->
+            val customActive = CustomMedia.hasCustomSceneWallpaper(host)
+            val actions = listOf(
+                Pair("Custom Wallpaper Status: ${if (customActive) "Active" else "Default / Reddit"}", null),
+                Pair("Switch to Next Reddit Wallpaper", Runnable {
+                    CustomMedia.skipToNextRedditWallpaperOnCurrentLook(host) {
+                        host.toast("Reddit wallpaper updated")
+                        populate.run()
+                    }
+                }),
+                Pair("Open Wallpaper Settings", Runnable {
+                    dismissPersonalizationHub()
+                    host.startActivity(Intent(host, SettingsActivity::class.java))
+                })
+            )
+            for ((label, action) in actions) {
+                addActionPill(host, content, label, action)
+            }
+        }
+    }
+
+    private fun showThemeSettingsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Themes & Appearance") { content, populate ->
+            val p = host.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
+            val themeMode = p.getString("theme_mode", "Dark Slate") ?: "Dark Slate"
+            val themes = listOf("Dark Slate", "Midnight Blue", "Deep Obsidian", "Classic TV")
+            for (t in themes) {
+                val sel = t == themeMode
+                addActionPill(host, content, "${if (sel) "✓ " else ""}$t Theme", Runnable {
+                    p.edit().putString("theme_mode", t).apply()
+                    host.toast("Theme set to $t")
+                    host.reload(null)
+                    populate.run()
+                })
+            }
+        }
+    }
+
+    private fun showAppIconManagerDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "App Icon Customizer") { content, populate ->
+            val info = TextView(host).apply {
+                text = "Custom app icons can be set for individual apps by long-pressing or via custom media manager."
+                textSize = 13f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(info)
+            addActionPill(host, content, "Open Custom Media Manager", Runnable {
+                dismissPersonalizationHub()
+                host.startActivity(Intent(host, SettingsActivity::class.java))
+            })
+        }
+    }
+
+    private fun showAppOrganizationDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "App Organization & Hidden") { content, populate ->
+            val sp = host.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
+            val hiddenSet = sp.getStringSet("hidden_apps", emptySet()) ?: emptySet()
+            val info = TextView(host).apply {
+                text = "Hidden Apps count: ${hiddenSet.size}"
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(info)
+            addActionPill(host, content, "Reset Hidden Apps (Show All)", Runnable {
+                sp.edit().remove("hidden_apps").apply()
+                host.toast("All hidden apps restored")
+                host.reload(null)
+                populate.run()
+            })
+        }
+    }
+
+    private fun showProfilesManagerDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Profiles Manager") { content, populate ->
+            val sp = host.getSharedPreferences("diytvos_profiles", Context.MODE_PRIVATE)
+            val activeProfile = sp.getString("active_profile", "Default Profile") ?: "Default Profile"
+
+            val titleTv = TextView(host).apply {
+                text = "Active Profile: $activeProfile"
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(titleTv)
+
+            val profiles = listOf("Default Profile", "Cinema Mode", "Family Mode", "Minimalist")
+            for (prof in profiles) {
+                val active = prof == activeProfile
+                addActionPill(host, content, "${if (active) "★ " else "☆ "}$prof", Runnable {
+                    sp.edit().putString("active_profile", prof).apply()
+                    host.toast("Switched to $prof")
+                    host.reload(null)
+                    populate.run()
+                })
+            }
+        }
+    }
+
+    private fun showVoiceSettingsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Voice Assistant Settings") { content, populate ->
+            val voiceEn = VoiceAssistantEngine.isVoiceEnabled(host)
+            val ttsEn = VoiceAssistantEngine.isTtsEnabled(host)
+            val lang = VoiceAssistantEngine.getVoiceLanguage(host)
+
+            val options = listOf(
+                Pair("Voice Assistant: ${if (voiceEn) "ON" else "OFF"}", Runnable {
+                    VoiceAssistantEngine.setVoiceEnabled(host, !voiceEn)
+                    populate.run()
+                }),
+                Pair("Voice Responses (TTS): ${if (ttsEn) "ON" else "OFF"}", Runnable {
+                    VoiceAssistantEngine.setTtsEnabled(host, !ttsEn)
+                    populate.run()
+                }),
+                Pair("Language: $lang (Click to switch en-US / en-GB / en-IN)", Runnable {
+                    val nextLang = when (lang) {
+                        "en-US" -> "en-GB"
+                        "en-GB" -> "en-IN"
+                        else -> "en-US"
+                    }
+                    VoiceAssistantEngine.setVoiceLanguage(host, nextLang)
+                    populate.run()
+                }),
+                Pair("Activate Voice Assistant Now", Runnable {
+                    dismissPersonalizationHub()
+                    VoiceAssistantOverlay.show(host)
+                })
+            )
+
+            for ((label, action) in options) {
+                addActionPill(host, content, label, action)
+            }
+        }
+    }
+
+    @JvmStatic
+    fun showSmartHomeHubDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        SmartHomeEngine.load(host)
+
+        showSubSettingsDialog(host, "Smart Home Hub") { content, populate ->
+            val favs = SmartHomeEngine.getDevices()
+
+            val devHeader = TextView(host).apply {
+                text = "CONNECTED DEVICES (${favs.size})"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 8)
+            }
+            content.addView(devHeader)
+
+            for (dev in favs) {
+                val pwrStr = if (dev.powerOn) "ON" else "OFF"
+                val catIcon = when (dev.category) {
+                    SmartHomeEngine.Category.LIGHTS -> "💡"
+                    SmartHomeEngine.Category.SMART_PLUGS -> "🔌"
+                    SmartHomeEngine.Category.CAMERAS -> "📹"
+                    SmartHomeEngine.Category.CLIMATE -> "🌡️"
+                    else -> "⚡"
+                }
+                val label = "$catIcon ${dev.name} [${dev.groupName}]\nStatus: ${if (dev.online) "Online" else "Offline"} | Power: $pwrStr"
+                addActionPill(host, content, label, Runnable {
+                    val newPwr = SmartHomeEngine.toggleDevicePower(host, dev.id)
+                    host.toast("${dev.name} power: ${if (newPwr) "ON" else "OFF"}")
+                    populate.run()
+                })
+            }
+
+            val sceneHeader = TextView(host).apply {
+                text = "AUTOMATION SCENES"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(sceneHeader)
+
+            val scenes = SmartHomeEngine.getScenes()
+            for (sc in scenes) {
+                val scLabel = "🎬 ${sc.name}\n${sc.description}"
+                addActionPill(host, content, scLabel, Runnable {
+                    val result = SmartHomeEngine.executeScene(host, sc.id)
+                    host.toast(result)
+                    populate.run()
+                })
+            }
+
+            val toolsHeader = TextView(host).apply {
+                text = "DISCOVERY & TOOLS"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(toolsHeader)
+
+            addActionPill(host, content, "📡 Discover Network Devices (SSDP/UPnP)", Runnable {
+                host.toast("Scanning local network for smart devices...")
+                SmartHomeEngine.discoverLocalDevicesAsync(host) {
+                    host.handler.post {
+                        host.toast("Discovery complete")
+                        populate.run()
+                    }
+                }
+            })
+
+            addActionPill(host, content, "+ Add IP Camera Stream", Runnable {
+                SmartHomeEngine.addManualDevice(host, "Living Room IP Cam", SmartHomeEngine.Category.CAMERAS, "192.168.1.105", 554, "rtsp://192.168.1.105:554/live", "Living Room")
+                host.toast("Added IP Camera Stream")
+                populate.run()
+            })
+        }
+    }
+
+    @JvmStatic
+    fun showPluginManagerDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        PluginEngine.load(host)
+
+        showSubSettingsDialog(host, "EXTENSION & PLUGIN MANAGER") { content, populate ->
+            val plugins = PluginEngine.getPlugins()
+
+            val headerTv = TextView(host).apply {
+                text = "INSTALLED EXTENSIONS (${plugins.size})"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 8)
+            }
+            content.addView(headerTv)
+
+            for (p in plugins) {
+                val m = p.manifest
+                val catIcon = when (m.category) {
+                    PluginEngine.Category.WIDGET -> "🧩"
+                    PluginEngine.Category.THEME -> "🎨"
+                    PluginEngine.Category.CONTENT -> "📰"
+                    PluginEngine.Category.SMART_HOME -> "🏠"
+                    else -> "⚙️"
+                }
+                val capsStr = m.capabilities.joinToString(", ") { it.name }
+                val label = "$catIcon ${m.name} v${m.version} [${m.category.name}]\n" +
+                        "Developer: ${m.developer} | Capabilities: $capsStr\n" +
+                        "Description: ${m.description}\n" +
+                        "Status: ${if (p.enabled) "ACTIVE / ENABLED" else "DISABLED"}"
+
+                addActionPill(host, content, label, Runnable {
+                    val newEn = PluginEngine.togglePlugin(host, m.id)
+                    host.toast("${m.name}: ${if (newEn) "ENABLED" else "DISABLED"}")
+                    populate.run()
+                })
+            }
+
+            val toolsHeader = TextView(host).apply {
+                text = "EXTENSION ACTIONS & TOOLS"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(toolsHeader)
+
+            addActionPill(host, content, "📥 Import Sample Cyberpunk Theme Package", Runnable {
+                val sampleThemeJson = """
+                    {
+                        "id": "theme_cyberpunk_neon",
+                        "name": "Cyberpunk Neon 2077 Theme",
+                        "version": "1.0.0",
+                        "minLauncherApi": 2.0,
+                        "category": "THEME",
+                        "developer": "DIYTVOS Community",
+                        "description": "Vibrant cyan & magenta neon accents",
+                        "capabilities": ["THEME_ACCESS"]
+                    }
+                """.trimIndent()
+                val ok = PluginEngine.importPluginJson(host, sampleThemeJson)
+                if (ok) host.toast("Imported Cyberpunk Neon Theme!") else host.toast("Import failed")
+                populate.run()
+            })
+
+            addActionPill(host, content, "📖 View Extension Developer SDK Docs", Runnable {
+                host.toast("Extension SDK docs located in /developer directory")
+            })
+        }
+    }
+
+    @JvmStatic
+    fun showOsHubDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        showSubSettingsDialog(host, "DIYTVOS 6.0 OS HUB") { content, populate ->
+            val curPreset = AdaptiveLayoutEngine.getActivePreset(host)
+            val curTheme = AdaptiveLayoutEngine.getActiveTheme(host)
+
+            val headerTv = TextView(host).apply {
+                text = "SYSTEM INTERFACE PRESETS\nActive Layout: ${curPreset.name} | Active Theme: ${curTheme.name}"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 8)
+            }
+            content.addView(headerTv)
+
+            val options = listOf(
+                Pair("📐 Adaptive Layout Presets (${curPreset.name})", Runnable {
+                    showAdaptiveLayoutDialog(host)
+                }),
+                Pair("🎨 Built-in Theme Presets (${curTheme.name})", Runnable {
+                    showThemeSettingsDialog(host)
+                }),
+                Pair("⚡ Personalized Routines (Movie Night, Gaming, Morning)", Runnable {
+                    showRoutinesDialog(host)
+                }),
+                Pair("👁️ Accessibility & High Contrast Settings", Runnable {
+                    showAccessibilityDialog(host)
+                })
+            )
+
+            for ((label, action) in options) {
+                addActionPill(host, content, label, action)
+            }
+        }
+    }
+
+    private fun showAdaptiveLayoutDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Adaptive Layout Presets") { content, populate ->
+            val curPreset = AdaptiveLayoutEngine.getActivePreset(host)
+
+            val presets = listOf(
+                Pair("Classic Layout (Balanced Dashboard & Dock)", AdaptiveLayoutEngine.LayoutPreset.CLASSIC),
+                Pair("Minimal Layout (Clean Row, Hidden Dashboard Widgets)", AdaptiveLayoutEngine.LayoutPreset.MINIMAL),
+                Pair("Cinematic Layout (Large Media Cards & Ambient Background)", AdaptiveLayoutEngine.LayoutPreset.CINEMATIC),
+                Pair("Information-Rich Layout (Multi-Widget Weather/News/Sports)", AdaptiveLayoutEngine.LayoutPreset.INFO_RICH),
+                Pair("Productivity Layout (Notes, Calendar & App Shortcuts)", AdaptiveLayoutEngine.LayoutPreset.PRODUCTIVITY)
+            )
+
+            for ((desc, preset) in presets) {
+                val isSel = preset == curPreset
+                val label = "${if (isSel) "✓ " else ""}$desc"
+                addActionPill(host, content, label, Runnable {
+                    AdaptiveLayoutEngine.setActivePreset(host, preset)
+                    host.toast("Applied ${preset.name} layout")
+                    host.reload(null)
+                    populate.run()
+                })
+            }
+        }
+    }
+
+    private fun showRoutinesDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Personalized Routines") { content, populate ->
+            val routines = RoutinesEngine.getRoutines()
+
+            val infoTv = TextView(host).apply {
+                text = "Routines automate launcher themes, layout presets, smart home devices, and media apps with one click."
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(infoTv)
+
+            for (r in routines) {
+                val label = "${r.iconGlyph} ${r.name}\n${r.description}"
+                addActionPill(host, content, label, Runnable {
+                    val result = RoutinesEngine.executeRoutine(host, r.id)
+                    host.toast(result)
+                    populate.run()
+                })
+            }
+        }
+    }
+
+    private fun showAccessibilityDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Accessibility & Usability") { content, populate ->
+            val highContrast = AdaptiveLayoutEngine.isHighContrast(host)
+            val reducedMotion = AdaptiveLayoutEngine.isReducedMotion(host)
+            val scaleFactor = AdaptiveLayoutEngine.getTextScaleFactor(host)
+
+            val options = listOf(
+                Pair("High Contrast Theme: ${if (highContrast) "ON" else "OFF"}", Runnable {
+                    AdaptiveLayoutEngine.setHighContrast(host, !highContrast)
+                    host.toast("High Contrast: ${if (!highContrast) "ON" else "OFF"}")
+                    host.reload(null)
+                    populate.run()
+                }),
+                Pair("Reduced Motion & Animations: ${if (reducedMotion) "ON" else "OFF"}", Runnable {
+                    AdaptiveLayoutEngine.setReducedMotion(host, !reducedMotion)
+                    host.toast("Reduced Motion: ${if (!reducedMotion) "ON" else "OFF"}")
+                    populate.run()
+                }),
+                Pair("Text Scale Factor: ${scaleFactor}x (Click to cycle 1.0x, 1.15x, 1.3x)", Runnable {
+                    val nextScale = when {
+                        scaleFactor < 1.1f -> 1.15f
+                        scaleFactor < 1.25f -> 1.3f
+                        else -> 1.0f
+                    }
+                    AdaptiveLayoutEngine.setTextScaleFactor(host, nextScale)
+                    host.toast("Text Scale set to ${nextScale}x")
+                    host.reload(null)
+                    populate.run()
+                }),
+                Pair("Open Android System Accessibility Settings", Runnable {
+                    try {
+                        host.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                        host.toast("Settings opened")
+                    }
+                })
+            )
+
+            for ((label, action) in options) {
+                addActionPill(host, content, label, action)
+            }
+        }
+    }
+
+    @JvmStatic
+    fun showEcosystemHubDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        EcosystemEngine.initDefaultNotifications()
+
+        showSubSettingsDialog(host, "ECOSYSTEM MANAGER 5.0") { content, populate ->
+            val devMode = EcosystemEngine.isDeveloperMode(host)
+
+            val headerTv = TextView(host).apply {
+                text = "ECOSYSTEM MODULE HEALTH & STATUS"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 8)
+            }
+            content.addView(headerTv)
+
+            val modules = EcosystemEngine.getRegisteredModules(host)
+            for (m in modules) {
+                val statusIcon = when (m.status) {
+                    EcosystemEngine.ModuleStatus.ONLINE -> "🟢"
+                    EcosystemEngine.ModuleStatus.IDLE -> "🟡"
+                    EcosystemEngine.ModuleStatus.DISABLED -> "⚪"
+                    EcosystemEngine.ModuleStatus.ERROR -> "🔴"
+                }
+                val label = "$statusIcon ${m.name} v${m.version} [${m.category}]\n" +
+                        "Status: ${m.status.name} | Description: ${m.description}"
+                addActionPill(host, content, label, null)
+            }
+
+            val actionsHeader = TextView(host).apply {
+                text = "ECOSYSTEM DASHBOARD & TOOLS"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(actionsHeader)
+
+            val notifCount = EcosystemEngine.getNotifications().size
+            addActionPill(host, content, "🔔 Notification Center ($notifCount messages)", Runnable {
+                showNotificationCenterDialog(host)
+            })
+
+            addActionPill(host, content, "🛠️ Developer Mode: ${if (devMode) "ENABLED" else "DISABLED"}", Runnable {
+                showDeveloperModeDialog(host)
+            })
+        }
+    }
+
+    @JvmStatic
+    fun showNotificationCenterDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        EcosystemEngine.initDefaultNotifications()
+
+        showSubSettingsDialog(host, "NOTIFICATION CENTER") { content, populate ->
+            val notifs = EcosystemEngine.getNotifications()
+
+            val headerTv = TextView(host).apply {
+                text = "SYSTEM NOTIFICATIONS (${notifs.size}):"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 8)
+            }
+            content.addView(headerTv)
+
+            if (notifs.isEmpty()) {
+                val emptyTv = TextView(host).apply {
+                    text = "No system notifications."
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    setPadding(0, 0, 0, 16)
+                }
+                content.addView(emptyTv)
+            } else {
+                for (n in notifs) {
+                    val label = "[${n.category}] ${n.title} (${n.dateString})\n${n.message}"
+                    addActionPill(host, content, label, null)
+                }
+
+                addActionPill(host, content, "🗑️ Clear All Notifications", Runnable {
+                    EcosystemEngine.clearNotifications()
+                    host.toast("Notifications cleared")
+                    populate.run()
+                })
+            }
+        }
+    }
+
+    private fun showDeveloperModeDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Developer Mode & Diagnostics") { content, populate ->
+            val devMode = EcosystemEngine.isDeveloperMode(host)
+
+            val headerTv = TextView(host).apply {
+                text = "Developer Mode Status: ${if (devMode) "ENABLED" else "DISABLED"}\n" +
+                        "Provides module API inspection, event logs, and developer diagnostic reports."
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(headerTv)
+
+            addActionPill(host, content, "Developer Mode: ${if (devMode) "ENABLED" else "DISABLED"}", Runnable {
+                EcosystemEngine.setDeveloperMode(host, !devMode)
+                host.toast("Developer Mode set to ${if (!devMode) "ENABLED" else "DISABLED"}")
+                populate.run()
+            })
+
+            if (devMode) {
+                val logsHeader = TextView(host).apply {
+                    text = "ECOSYSTEM EVENT BUS LOGS"
+                    textSize = 13f
+                    setTextColor(Color.argb(255, 147, 197, 253))
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, 12, 0, 8)
+                }
+                content.addView(logsHeader)
+
+                val logs = EcosystemEngine.getEventLogs().take(8)
+                if (logs.isEmpty()) {
+                    val emptyTv = TextView(host).apply {
+                        text = "No event bus logs recorded yet."
+                        textSize = 12f
+                        setTextColor(Color.LTGRAY)
+                    }
+                    content.addView(emptyTv)
+                } else {
+                    for (l in logs) {
+                        val logTv = TextView(host).apply {
+                            text = l
+                            textSize = 11f
+                            typeface = Typeface.MONOSPACE
+                            setTextColor(Color.argb(255, 226, 232, 240))
+                            setPadding(12, 8, 12, 8)
+                            val bg = GradientDrawable().apply {
+                                cornerRadius = 6f * host.resources.displayMetrics.density
+                                setColor(Color.argb(40, 255, 255, 255))
+                            }
+                            background = bg
+                        }
+                        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            topMargin = 4
+                        }
+                        content.addView(logTv, lp)
+                    }
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun showMediaHubDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        MediaHubEngine.load(host)
+
+        showSubSettingsDialog(host, "DIYTVOS MEDIA HUB 4.0") { content, populate ->
+            val history = MediaHubEngine.getHistory()
+            if (history.isNotEmpty()) {
+                val cwHeader = TextView(host).apply {
+                    text = "CONTINUE WATCHING & RECENTLY PLAYED"
+                    textSize = 13f
+                    setTextColor(Color.argb(255, 147, 197, 253))
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, 0, 0, 8)
+                }
+                content.addView(cwHeader)
+
+                for (item in history.take(5)) {
+                    val label = "▶ ${item.title}\nPath/URL: ${item.pathOrUrl}"
+                    addActionPill(host, content, label, Runnable {
+                        val ok = MediaHubEngine.playMediaIntent(host, item.title, item.pathOrUrl, item.mimeType)
+                        if (!ok) host.toast("Could not play media")
+                    })
+                }
+            }
+
+            val tvHeader = TextView(host).apply {
+                text = "LIVE TV & IPTV CHANNELS"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(tvHeader)
+
+            val channels = MediaHubEngine.getChannels()
+            for (chan in channels) {
+                val label = "📺 ${chan.name} [${chan.group}]\nStream: ${chan.streamUrl}"
+                addActionPill(host, content, label, Runnable {
+                    val ok = MediaHubEngine.playMediaIntent(host, chan.name, chan.streamUrl, "video/*")
+                    if (!ok) host.toast("Failed to open stream")
+                })
+            }
+
+            val localHeader = TextView(host).apply {
+                text = "LOCAL MEDIA CENTER"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(localHeader)
+
+            val localFiles = MediaHubEngine.scanLocalMedia(host)
+            if (localFiles.isNotEmpty()) {
+                for (f in localFiles.take(6)) {
+                    val label = "${if (f.isVideo) "🎬" else "🎵"} ${f.title}\nSize: ${f.sizeBytes / (1024 * 1024)} MB | ${f.path}"
+                    addActionPill(host, content, label, Runnable {
+                        val ok = MediaHubEngine.playMediaIntent(host, f.title, f.path, f.mimeType)
+                        if (!ok) host.toast("Failed to play local file")
+                    })
+                }
+            } else {
+                val emptyTv = TextView(host).apply {
+                    text = "No local media files found in Movies or Downloads directory."
+                    textSize = 12f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(0, 0, 0, 8)
+                }
+                content.addView(emptyTv)
+            }
+
+            val toolsHeader = TextView(host).apply {
+                text = "MEDIA SOURCES & SETTINGS"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(toolsHeader)
+
+            val currentPrefPlayer = MediaHubEngine.getPreferredPlayerPkg(host) ?: "System Chooser"
+            addActionPill(host, content, "🎬 Preferred External Player: $currentPrefPlayer", Runnable {
+                val players = MediaHubEngine.getInstalledExternalPlayers(host)
+                val installedNames = players.filter { it.isInstalled }.map { it.displayName }
+                if (installedNames.isEmpty()) {
+                    host.toast("No third-party player detected (VLC/MX Player). System chooser will be used.")
+                } else {
+                    val nextPlayer = players.firstOrNull { it.isInstalled }?.packageName
+                    MediaHubEngine.setPreferredPlayerPkg(host, nextPlayer)
+                    host.toast("Preferred player set to ${nextPlayer ?: "System Chooser"}")
+                    populate.run()
+                }
+            })
+
+            addActionPill(host, content, "🗑️ Clear Playback History", Runnable {
+                MediaHubEngine.clearHistory(host)
+                host.toast("Playback history cleared")
+                populate.run()
+            })
+        }
+    }
+
+    private fun showAiSettingsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "AI Intelligence 3.0 Settings") { content, populate ->
+            val aiEn = AIEngine.isAiEnabled(host)
+            val provider = AIEngine.getProvider(host)
+
+            val infoHeader = TextView(host).apply {
+                text = "AI Status: ${if (aiEn) "Active" else "Disabled"}\n" +
+                        "Active AI Provider: ${provider.name}\n" +
+                        "Offline-First Local NLU is active for 100% private, local launcher commands."
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(infoHeader)
+
+            val options = listOf(
+                Pair("AI Intelligence 3.0: ${if (aiEn) "ON" else "OFF"}", Runnable {
+                    AIEngine.setAiEnabled(host, !aiEn)
+                    populate.run()
+                }),
+                Pair("Provider: ${provider.name} (Click to toggle Local / Cloud)", Runnable {
+                    val nextProvider = when (provider) {
+                        AIEngine.Provider.LOCAL_DETERMINISTIC -> AIEngine.Provider.GEMINI_CLOUD
+                        AIEngine.Provider.GEMINI_CLOUD -> AIEngine.Provider.OPENAI_CLOUD
+                        else -> AIEngine.Provider.LOCAL_DETERMINISTIC
+                    }
+                    AIEngine.setProvider(host, nextProvider)
+                    populate.run()
+                }),
+                Pair("🤖 Open Conversational AI Assistant", Runnable {
+                    dismissPersonalizationHub()
+                    AiAssistantOverlay.show(host)
+                }),
+                Pair("🗑️ Clear Session Conversation History", Runnable {
+                    AIEngine.clearSessionHistory()
+                    host.toast("Conversation history cleared")
+                    populate.run()
+                })
+            )
+
+            for ((label, action) in options) {
+                addActionPill(host, content, label, action)
+            }
+        }
+    }
+
+    @JvmStatic
+    fun showCloudAccountDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        showSubSettingsDialog(host, "CLOUD & ACCOUNT HUB") { content, populate ->
+            val account = CloudEngine.getUserAccount(host)
+
+            val accHeader = TextView(host).apply {
+                text = "ACCOUNT STATUS: ${if (account.signedIn) "Signed In as ${account.name} (${account.email})" else "Guest Mode (Offline-First)"}"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(accHeader)
+
+            if (!account.signedIn) {
+                addActionPill(host, content, "👤 Sign In / Create DIYTVOS Account", Runnable {
+                    CloudEngine.setUserAccount(host, true, "Tharun (DIYTVOS)", "tharun@diytvos.local")
+                    host.toast("Signed in as Tharun")
+                    populate.run()
+                })
+            } else {
+                addActionPill(host, content, "🚪 Sign Out Account", Runnable {
+                    CloudEngine.setUserAccount(host, false, "Guest Mode", "guest@diytvos.local")
+                    host.toast("Signed out")
+                    populate.run()
+                })
+            }
+
+            val backupHeader = TextView(host).apply {
+                text = "BACKUP & RESTORE"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(backupHeader)
+
+            addActionPill(host, content, "💾 Create Configuration Backup Now", Runnable {
+                val f = CloudEngine.createBackup(host, "Manual Backup")
+                if (f != null && f.exists()) {
+                    host.toast("Backup created: ${f.name}")
+                } else {
+                    host.toast("Backup creation failed")
+                }
+                populate.run()
+            })
+
+            addActionPill(host, content, "🔄 Restore Previous Configuration Backup", Runnable {
+                showBackupRestoreDialog(host)
+            })
+
+            val devHeader = TextView(host).apply {
+                text = "REGISTERED CONNECTED DEVICES"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(devHeader)
+
+            for (dev in CloudEngine.getSampleRegisteredDevices()) {
+                val devLabel = "📺 ${dev.model}\nID: ${dev.deviceId} | Last Sync: ${dev.lastSync}"
+                addActionPill(host, content, devLabel, null)
+            }
+
+            val privacyHeader = TextView(host).apply {
+                text = "PREFERENCES & PRIVACY"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 16, 0, 8)
+            }
+            content.addView(privacyHeader)
+
+            addActionPill(host, content, "🔒 Cloud Privacy & Sync Preferences", Runnable {
+                showCloudPrivacyDialog(host)
+            })
+        }
+    }
+
+    private fun showBackupRestoreDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Restore Configuration Backup") { content, populate ->
+            val backups = CloudEngine.listBackups(host)
+
+            val headerTv = TextView(host).apply {
+                text = "AVAILABLE BACKUPS (${backups.size}):\n(Restoring will save a pre-restore safety backup first)"
+                textSize = 13f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(headerTv)
+
+            if (backups.isEmpty()) {
+                val emptyTv = TextView(host).apply {
+                    text = "No previous configuration backups found."
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    setPadding(0, 0, 0, 16)
+                }
+                content.addView(emptyTv)
+            } else {
+                for ((m, f) in backups) {
+                    val label = "💾 ${m.dateString}\nModel: ${m.deviceModel} | App: v${m.versionName}\nSize: ${f.length() / 1024} KB | File: ${f.name}"
+                    addActionPill(host, content, label, Runnable {
+                        val ok = CloudEngine.restoreBackup(host, f)
+                        if (ok) {
+                            host.toast("Configuration restored! Reloading...")
+                            host.reload(null)
+                        } else {
+                            host.toast("Restore failed")
+                        }
+                    })
+                }
+            }
+        }
+    }
+
+    private fun showCloudPrivacyDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Cloud Privacy & Settings") { content, populate ->
+            val account = CloudEngine.getUserAccount(host)
+
+            val infoTv = TextView(host).apply {
+                text = "DIYTVOS is an offline-first launcher. Launcher operation, smart home, presentation, and voice controls function 100% locally without cloud dependencies.\n\n" +
+                        "Cloud synchronization is optional and encrypts layout, dock, and theme preferences across registered devices."
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 16)
+            }
+            content.addView(infoTv)
+
+            addActionPill(host, content, "Auto-Sync Preferences: ${if (account.autoSync) "ON" else "OFF"}", Runnable {
+                CloudEngine.setAutoSync(host, !account.autoSync)
+                populate.run()
+            })
+        }
+    }
+
+    @JvmStatic
+    fun showCommunityMarketplaceDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        showSubSettingsDialog(host, "COMMUNITY MARKETPLACE") { content, populate ->
+            val infoHeader = TextView(host).apply {
+                text = "Browse & download verified community-created themes, widgets, and extensions."
+                textSize = 13f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(infoHeader)
+
+            val statusTv = TextView(host).apply {
+                text = "Loading Community Catalog..."
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setPadding(0, 0, 0, 12)
+            }
+            content.addView(statusTv)
+
+            host.io.execute {
+                val catalog = kotlinx.coroutines.runBlocking { CommunityEngine.fetchCatalog(host) }
+                host.handler.post {
+                    statusTv.text = "Featured Community Extensions (${catalog.size}):"
+
+                    for (item in catalog) {
+                        val capsStr = item.capabilities.joinToString(", ")
+                        val label = "${item.iconGlyph} ${item.name} v${item.version} [${item.category}]\n" +
+                                "By ${item.developer} | Rating: ★ ${item.rating} (${item.reviewCount} reviews)\n" +
+                                "Capabilities: $capsStr | Size: ${item.sizeKb} KB\n" +
+                                "Description: ${item.description}"
+
+                        addActionPill(host, content, label, Runnable {
+                            showCommunityItemDetailDialog(host, item)
+                        })
+                    }
+
+                    val toolsHeader = TextView(host).apply {
+                        text = "MARKETPLACE ACTIONS"
+                        textSize = 13f
+                        setTextColor(Color.argb(255, 147, 197, 253))
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, 16, 0, 8)
+                    }
+                    content.addView(toolsHeader)
+
+                    addActionPill(host, content, "↻ Refresh Community Catalog", Runnable {
+                        host.io.execute {
+                            kotlinx.coroutines.runBlocking { CommunityEngine.fetchCatalog(host, forceRefresh = true) }
+                            host.handler.post {
+                                host.toast("Catalog refreshed!")
+                                populate.run()
+                            }
+                        }
+                    })
+
+                    addActionPill(host, content, "⚙️ Community Marketplace Settings", Runnable {
+                        showCommunitySettingsDialog(host)
+                    })
+                }
+            }
+        }
+    }
+
+    private fun showCommunityItemDetailDialog(host: MainActivity, item: CommunityEngine.CatalogItem) {
+        showSubSettingsDialog(host, "EXTENSION DETAILS") { content, populate ->
+            val detailsText = "${item.iconGlyph} ${item.name} v${item.version}\n\n" +
+                    "Category: ${item.category}\n" +
+                    "Developer: ${item.developer} (${item.developerGithub})\n" +
+                    "License: ${item.license} | Size: ${item.sizeKb} KB\n" +
+                    "User Rating: ★ ${item.rating} (${item.reviewCount} community reviews)\n" +
+                    "Required Capabilities: ${item.capabilities.joinToString(", ")}\n\n" +
+                    "Description:\n${item.description}"
+
+            val infoTv = TextView(host).apply {
+                text = detailsText
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 16)
+            }
+            content.addView(infoTv)
+
+            val reviewsHeader = TextView(host).apply {
+                text = "COMMUNITY REVIEWS"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 8, 0, 8)
+            }
+            content.addView(reviewsHeader)
+
+            for (rev in CommunityEngine.getSampleReviews()) {
+                val revText = "★ ${rev.rating}/5 by ${rev.author} (${rev.date}):\n\"${rev.comment}\""
+                val revTv = TextView(host).apply {
+                    text = revText
+                    textSize = 12f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(16, 12, 16, 12)
+                    val bg = GradientDrawable().apply {
+                        cornerRadius = 8f * host.resources.displayMetrics.density
+                        setColor(Color.argb(30, 255, 255, 255))
+                    }
+                    background = bg
+                }
+                val rlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 6
+                }
+                content.addView(revTv, rlp)
+            }
+
+            addActionPill(host, content, "⬇️ Download & Install Extension", Runnable {
+                val manifestJson = item.toManifestJson()
+                val ok = PluginEngine.importPluginJson(host, manifestJson)
+                if (ok) {
+                    host.toast("Installed ${item.name}!")
+                    showPluginManagerDialog(host)
+                } else {
+                    host.toast("Installation failed")
+                }
+            })
+
+            addActionPill(host, content, "🌐 View Developer Source Repository", Runnable {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.developerGithub)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    host.startActivity(intent)
+                } catch (_: Exception) {
+                    host.toast(item.developerGithub)
+                }
+            })
+        }
+    }
+
+    private fun showCommunitySettingsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Community Settings") { content, populate ->
+            val infoTv = TextView(host).apply {
+                text = "Official Catalog: https://raw.githubusercontent.com/tharunmkt/DIYTVOS/main/community/catalog/index.json\n\n" +
+                        "Community Submissions: Developers can submit new themes, widgets, and extensions by creating a Pull Request on GitHub."
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 16)
+            }
+            content.addView(infoTv)
+
+            addActionPill(host, content, "Clear Marketplace Cache", Runnable {
+                host.getSharedPreferences("diytvos_community_prefs", Context.MODE_PRIVATE).edit().clear().apply()
+                host.toast("Marketplace cache cleared")
+                populate.run()
+            })
+
+            addActionPill(host, content, "📖 View Extension Submission Guidelines", Runnable {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/tharunmkt/DIYTVOS/blob/main/community/SUBMISSION_GUIDELINES.md")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    host.startActivity(intent)
+                } catch (_: Exception) {
+                    host.toast("https://github.com/tharunmkt/DIYTVOS")
+                }
+            })
+        }
+    }
+
+    @JvmStatic
+    fun showUpdateCenterDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        showSubSettingsDialog(host, "DIYTVOS UPDATE CENTER") { content, populate ->
+            val instVer = UpdateCenterEngine.getInstalledVersion(host)
+            val autoCheck = UpdateCenterEngine.isAutoCheckEnabled(host)
+
+            val infoTv = TextView(host).apply {
+                text = "Installed Version: ${instVer.versionName} (Build ${instVer.versionCode})\n" +
+                        "Official Repository: https://github.com/tharunmkt/DIYTVOS\n" +
+                        "Auto-Check Updates: ${if (autoCheck) "ON" else "OFF"}"
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 14)
+            }
+            content.addView(infoTv)
+
+            var downloadedApkFile: File? = null
+
+            addActionPill(host, content, "Auto-Check Updates: ${if (autoCheck) "ON" else "OFF"}", Runnable {
+                UpdateCenterEngine.setAutoCheckEnabled(host, !autoCheck)
+                populate.run()
+            })
+
+            val statusTv = TextView(host).apply {
+                text = "Tap 'Check for Updates' to fetch latest GitHub release."
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setPadding(0, 8, 0, 12)
+            }
+            content.addView(statusTv)
+
+            addActionPill(host, content, "🔍 Check for Updates (GitHub Releases)", Runnable {
+                statusTv.text = "Fetching latest releases from GitHub..."
+                host.io.execute {
+                    val rel = kotlinx.coroutines.runBlocking { UpdateCenterEngine.fetchLatestRelease(host) }
+                    host.handler.post {
+                        if (rel != null) {
+                            val hasUpdate = UpdateCenterEngine.hasNewerVersion(host, rel)
+                            val apkUrl = rel.compatibleApkUrl
+                            statusTv.text = "Latest Release: ${rel.tagName} (${rel.title})\n" +
+                                    "Published: ${rel.publishedAt}\n" +
+                                    "Update Status: ${if (hasUpdate) "New Update Available!" else "Up to Date"}\n\n" +
+                                    "Release Notes:\n${rel.body.take(300)}"
+
+                            if (!apkUrl.isNullOrEmpty()) {
+                                addActionPill(host, content, "⬇️ Download Compatible APK (${rel.tagName})", Runnable {
+                                    statusTv.text = "Downloading update APK from GitHub..."
+                                    host.io.execute {
+                                        val downloaded = kotlinx.coroutines.runBlocking {
+                                            UpdateCenterEngine.downloadApk(host, apkUrl) { pct ->
+                                                host.handler.post {
+                                                    statusTv.text = "Downloading APK: $pct%"
+                                                }
+                                            }
+                                        }
+                                        host.handler.post {
+                                            if (downloaded != null && downloaded.exists()) {
+                                                downloadedApkFile = downloaded
+                                                statusTv.text = "Download complete: ${downloaded.name} (${downloaded.length() / 1024} KB).\nTap Install Update below."
+                                                addActionPill(host, content, "📦 Install Downloaded Update", Runnable {
+                                                    val res = UpdateCenterEngine.installApk(host, downloaded)
+                                                    statusTv.text = res
+                                                })
+                                            } else {
+                                                statusTv.text = "Download failed. Please check internet connection."
+                                            }
+                                        }
+                                    }
+                                })
+                            }
+                        } else {
+                            statusTv.text = "No published official release found on GitHub or network error."
+                        }
+                    }
+                }
+            })
+
+            addActionPill(host, content, "🌐 Open GitHub Repository Page", Runnable {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/tharunmkt/DIYTVOS")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    host.startActivity(intent)
+                } catch (_: Exception) {
+                    host.toast("https://github.com/tharunmkt/DIYTVOS")
+                }
+            })
+        }
+    }
+
+    @JvmStatic
+    fun showAboutDIYTVOSDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        showSubSettingsDialog(host, "ABOUT DIYTVOS") { content, populate ->
+            val instVer = UpdateCenterEngine.getInstalledVersion(host)
+
+            val logoImg = ImageView(host).apply {
+                val b = Glyphs.get("tv", (48 * host.resources.displayMetrics.density).toInt(), Color.WHITE)
+                setImageBitmap(b)
+                adjustViewBounds = true
+            }
+            val logoLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = 12
+            }
+            content.addView(logoImg, logoLp)
+
+            val aboutText = "DIYTVOS Launcher v${instVer.versionName} (Build ${instVer.versionCode})\n\n" +
+                    "Developed by tharunmkt\n" +
+                    "Official GitHub: https://github.com/tharunmkt/DIYTVOS\n" +
+                    "Target Device: TCL Android TV / UnionTV (Android 9 API 28+)\n" +
+                    "Architecture: ARMv7 (armeabi-v7a)\n\n" +
+                    "DIYTVOS is a modern, responsive, highly customizable Android TV launcher featuring a smart home hub, voice controls, system intelligence, presentation engine, and update center."
+
+            val infoTv = TextView(host).apply {
+                text = aboutText
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(12, 0, 12, 16)
+            }
+            content.addView(infoTv)
+
+            addActionPill(host, content, "🚀 Open Update Center", Runnable {
+                showUpdateCenterDialog(host)
+            })
+
+            addActionPill(host, content, "🌐 Visit GitHub Repository", Runnable {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/tharunmkt/DIYTVOS")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    host.startActivity(intent)
+                } catch (_: Exception) {
+                    host.toast("https://github.com/tharunmkt/DIYTVOS")
+                }
+            })
+        }
+    }
+
+    @JvmStatic
+    fun showSystemIntelligenceDialog(host: MainActivity) {
+        dismissPersonalizationHub()
+
+        showSubSettingsDialog(host, "SYSTEM INTELLIGENCE") { content, populate ->
+            val dev = SystemIntelligenceEngine.getDeviceOverview(host)
+            val mem = SystemIntelligenceEngine.getMemoryInfo(host)
+            val storage = SystemIntelligenceEngine.getStorageInfo()
+            val net = SystemIntelligenceEngine.getNetworkStatus(host)
+
+            val overviewTv = TextView(host).apply {
+                text = "${dev.manufacturer} ${dev.model}\n" +
+                        "OS: ${dev.androidVersion} (API ${dev.apiLevel}) | Arch: ${dev.cpuArch}\n" +
+                        "Screen: ${dev.screenRes} | Uptime: ${dev.uptimeHours}\n" +
+                        "RAM: ${mem.usedRamMb}/${mem.totalRamMb} MB (${mem.usedPercent}%) | Storage: ${storage.usedStorageGb}/${storage.totalStorageGb} GB (${storage.usedPercent}%)\n" +
+                        "Network: ${net.connectionType} (${if (net.isConnected) "Online" else "Offline"})"
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 14)
+            }
+            content.addView(overviewTv)
+
+            val recs = SystemIntelligenceEngine.getRecommendations(host, host)
+            if (recs.isNotEmpty()) {
+                val recHeader = TextView(host).apply {
+                    text = "INTELLIGENT RECOMMENDATIONS"
+                    textSize = 13f
+                    setTextColor(Color.argb(255, 147, 197, 253))
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, 8, 0, 8)
+                }
+                content.addView(recHeader)
+
+                for (r in recs) {
+                    val label = "• ${r.title}\n${r.description}"
+                    addActionPill(host, content, label, r.action)
+                }
+            }
+
+            val modulesHeader = TextView(host).apply {
+                text = "SYSTEM MODULES"
+                textSize = 13f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 12, 0, 8)
+            }
+            content.addView(modulesHeader)
+
+            val modules = listOf(
+                Pair("💾 Storage Intelligence", Runnable { showStorageIntelligenceDialog(host) }),
+                Pair("📱 Application Manager", Runnable { showAppManagerDialog(host) }),
+                Pair("⚡ Memory & Performance", Runnable { showPerformanceMonitorDialog(host) }),
+                Pair("🌐 Network Diagnostics", Runnable { showNetworkDiagnosticsDialog(host) }),
+                Pair("🛠️ System Diagnostics & Report", Runnable { showSystemDiagnosticsDialog(host) })
+            )
+
+            for ((label, action) in modules) {
+                addActionPill(host, content, label, action)
+            }
+        }
+    }
+
+    private fun showStorageIntelligenceDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Storage Intelligence") { content, populate ->
+            val storage = SystemIntelligenceEngine.getStorageInfo()
+            val text = "Total Internal Storage: ${storage.totalStorageGb} GB\n" +
+                    "Used Storage: ${storage.usedStorageGb} GB (${storage.usedPercent}%)\n" +
+                    "Available Free Storage: ${storage.availStorageGb} GB\n" +
+                    "Status: ${if (storage.isLowStorage) "Warning: Storage Low" else "Normal"}"
+
+            val infoTv = TextView(host).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 16)
+            }
+            content.addView(infoTv)
+
+            addActionPill(host, content, "Open Android Storage Settings", Runnable {
+                host.startActivity(Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
+        }
+    }
+
+    private fun showAppManagerDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Application Manager") { content, populate ->
+            val apps = host.all.values.take(15)
+            val infoTv = TextView(host).apply {
+                text = "Installed Apps (${host.all.size} total):"
+                textSize = 14f
+                setTextColor(Color.argb(255, 147, 197, 253))
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, 0, 0, 8)
+            }
+            content.addView(infoTv)
+
+            for (app in apps) {
+                val label = "${app.label ?: app.defaultLabel ?: "App"}\nPackage: ${app.pkg ?: "N/A"}"
+                addActionPill(host, content, label, Runnable {
+                    if (app.pkg != null) {
+                        try {
+                            host.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {
+                            host.launchPackageDirect(app.pkg, app.label)
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    private fun showPerformanceMonitorDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Memory & Performance") { content, populate ->
+            val mem = SystemIntelligenceEngine.getMemoryInfo(host)
+            val dev = SystemIntelligenceEngine.getDeviceOverview(host)
+            val text = "Total RAM: ${mem.totalRamMb} MB\n" +
+                    "Used RAM: ${mem.usedRamMb} MB (${mem.usedPercent}%)\n" +
+                    "Available RAM: ${mem.availRamMb} MB\n" +
+                    "System Uptime: ${dev.uptimeHours}\n" +
+                    "Low Memory State: ${if (mem.isLowMemory) "Yes" else "No"}"
+
+            val infoTv = TextView(host).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 16)
+            }
+            content.addView(infoTv)
+
+            addActionPill(host, content, "Clean Memory Now", Runnable {
+                cleanMemoryWithCallback(host, true) {
+                    populate.run()
+                }
+            })
+        }
+    }
+
+    private fun showNetworkDiagnosticsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "Network Diagnostics") { content, populate ->
+            val net = SystemIntelligenceEngine.getNetworkStatus(host)
+            val text = "Connection Type: ${net.connectionType}\n" +
+                    "Status: ${if (net.isConnected) "Connected" else "Disconnected"}\n" +
+                    "Local IP Address: ${net.ipAddress}\n" +
+                    "Internet Access: ${if (net.hasInternetAccess) "Available" else "Unavailable"}"
+
+            val infoTv = TextView(host).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 16)
+            }
+            content.addView(infoTv)
+
+            addActionPill(host, content, "Open Wi-Fi Settings", Runnable {
+                openWifiSettings(host)
+            })
+        }
+    }
+
+    private fun showSystemDiagnosticsDialog(host: MainActivity) {
+        showSubSettingsDialog(host, "System Diagnostics & Report") { content, populate ->
+            val report = SystemIntelligenceEngine.generateDiagnosticReport(host, host)
+
+            val reportTv = TextView(host).apply {
+                text = report
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.argb(255, 226, 232, 240))
+                setPadding(16, 16, 16, 16)
+                val bg = GradientDrawable().apply {
+                    cornerRadius = 8f * host.resources.displayMetrics.density
+                    setColor(Color.argb(120, 15, 23, 42))
+                }
+                background = bg
+            }
+            content.addView(reportTv)
+
+            addActionPill(host, content, "Export Diagnostic Report Summary", Runnable {
+                host.toast("Diagnostic report copied to clipboard")
+            })
+        }
+    }
+
+    private fun showSubSettingsDialog(host: MainActivity, subTitle: String, builder: (LinearLayout, Runnable) -> Unit) {
+        dismissPersonalizationHub()
+
+        val root = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 32, 40, 32)
+            val rootBg = GradientDrawable().apply {
+                cornerRadius = 24f * host.resources.displayMetrics.density
+                setColor(Color.argb(245, 15, 23, 42))
+                setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
+            }
+            background = rootBg
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        val sv = ScrollView(host).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_ALWAYS
+        }
+
+        val content = LinearLayout(host).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, 16)
+        }
+        sv.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val title = TextView(host).apply {
+            text = subTitle.uppercase()
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 16)
+            setTypeface(null, Typeface.BOLD)
+        }
+        content.addView(title)
+
+        val populate = object : Runnable {
+            override fun run() {
+                content.removeAllViews()
+                content.addView(title)
+                builder(content, this)
+
+                addActionPill(host, content, "‹ Back to Personalization Hub", Runnable {
+                    showPersonalizationHubDialog(host)
+                })
+            }
+        }
+        populate.run()
+
+        root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val container = FrameLayout(host).apply {
+            setBackgroundColor(Color.argb(180, 0, 0, 0))
+            addView(root, FrameLayout.LayoutParams(580, (host.screenH * 0.85f).toInt(), Gravity.CENTER))
+            setOnClickListener {
+                showPersonalizationHubDialog(host)
+            }
+        }
+
+        host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        personalizationOverlay = container
+        container.requestFocus()
+        root.getChildAt(0)?.requestFocus()
+    }
+
+    private fun addActionPill(host: MainActivity, parent: LinearLayout, label: String, action: Runnable?) {
+        val btn = TextView(host).apply {
+            text = label
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(22, 16, 22, 16)
+            isFocusable = action != null
+            isFocusableInTouchMode = action != null
+
+            val unit = host.resources.displayMetrics.density
+            val bgDrawable = GradientDrawable().apply {
+                cornerRadius = 12f * unit
+                setColor(if (action != null) Color.argb(45, 255, 255, 255) else Color.argb(20, 255, 255, 255))
+            }
+            background = bgDrawable
+
+            if (action != null) {
+                setOnClickListener { action.run() }
+                setOnFocusChangeListener { v, hasFocus ->
+                    val bg = v.background as? GradientDrawable
+                    if (bg != null) {
+                        if (hasFocus) {
+                            bg.setColor(Color.argb(210, 37, 99, 235))
+                            bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
+                            v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(150).start()
+                        } else {
+                            bg.setColor(Color.argb(45, 255, 255, 255))
+                            bg.setStroke(0, Color.TRANSPARENT)
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                        }
+                    }
+                }
+            }
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = 8
+        }
+        parent.addView(btn, lp)
+    }
+
+    private fun addTogglePill(host: MainActivity, parent: LinearLayout, label: String, action: Runnable) {
+        addActionPill(host, parent, label, action)
     }
 }

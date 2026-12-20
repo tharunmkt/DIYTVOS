@@ -1,0 +1,10 @@
+{
+  "id": "ext_cyberpunk_neon",
+  "name": "Cyberpunk Neon Theme",
+  "version": "1.0.0",
+  "minLauncherApi": 2.0,
+  "category": "THEME",
+  "developer": "tharunmkt",
+  "description": "Vibrant cyan & magenta neon accents for DIYTVOS launcher.",
+  "capabilities": ["THEME_ACCESS"]
+}

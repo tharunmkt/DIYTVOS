@@ -10,9 +10,11 @@ build/
 # Local configuration and secrets
 local.properties
 
-# Signing files
+# Signing files & properties
 *.jks
 *.keystore
+keystore.properties
+key.properties
 
 # Generated packages
 *.apk
@@ -22,3 +24,8 @@ local.properties
 *.log
 .DS_Store
 Thumbs.db
+
+# Release signing credentials
+keystore.properties
+*.jks
+*.keystore

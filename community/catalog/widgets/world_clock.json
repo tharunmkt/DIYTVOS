@@ -1,0 +1,10 @@
+{
+  "id": "ext_world_clock",
+  "name": "World Clock Dashboard Widget",
+  "version": "1.0.0",
+  "minLauncherApi": 2.0,
+  "category": "WIDGET",
+  "developer": "DIYTVOS Community",
+  "description": "Displays live multi-timezone clocks on the home dashboard.",
+  "capabilities": ["DASHBOARD_WIDGET"]
+}

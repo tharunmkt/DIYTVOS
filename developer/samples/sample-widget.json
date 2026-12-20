@@ -1,0 +1,12 @@
+{
+  "id": "sample_world_clock",
+  "name": "Sample World Clock Widget",
+  "version": "1.0.0",
+  "minLauncherApi": 2.0,
+  "category": "WIDGET",
+  "developer": "DIYTVOS Core",
+  "description": "Displays live world clock and timezones on the home dashboard.",
+  "capabilities": [
+    "DASHBOARD_WIDGET"
+  ]
+}

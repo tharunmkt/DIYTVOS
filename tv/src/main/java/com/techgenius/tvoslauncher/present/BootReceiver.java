@@ -104,7 +104,7 @@ public class BootReceiver extends BroadcastReceiver {
         long[] delays = {80L, 250L, 550L, 1000L, 1600L, 2500L, 3800L, 5200L};
         for (long d : delays) {
             h.postDelayed(() -> {
-                if (MainActivity.activeInstance == null || !MainActivity.activeInstanceg.resumed) {
+                if (MainActivity.activeInstance == null || !MainActivity.activeInstance.resumed) {
                     launchHomeImmediately(appCtx);
                 }
             }, d);

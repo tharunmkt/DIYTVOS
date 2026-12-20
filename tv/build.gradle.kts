@@ -14,10 +14,61 @@ if (localPropertiesFile.exists()) {
     }
 }
 
+// Load keystore.properties if present
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use { input ->
+        keystoreProperties.load(input)
+    }
+}
+
 val tmdbToken = localProperties.getProperty(
     "TMDB_READ_ACCESS_TOKEN",
     ""
 )
+
+// Release signing configuration lookup - supports both storeFile/keyAlias and RELEASE_KEYSTORE_FILE styles
+val releaseKeystoreFile = keystoreProperties.getProperty("RELEASE_KEYSTORE_FILE")
+    ?: keystoreProperties.getProperty("storeFile")
+    ?: localProperties.getProperty("RELEASE_KEYSTORE_FILE")
+    ?: localProperties.getProperty("storeFile")
+    ?: System.getenv("RELEASE_KEYSTORE_FILE")
+    ?: System.getenv("STORE_FILE")
+
+val releaseKeystorePassword = keystoreProperties.getProperty("RELEASE_KEYSTORE_PASSWORD")
+    ?: keystoreProperties.getProperty("storePassword")
+    ?: localProperties.getProperty("RELEASE_KEYSTORE_PASSWORD")
+    ?: localProperties.getProperty("storePassword")
+    ?: System.getenv("RELEASE_KEYSTORE_PASSWORD")
+    ?: System.getenv("STORE_PASSWORD")
+
+val releaseKeyAlias = keystoreProperties.getProperty("RELEASE_KEY_ALIAS")
+    ?: keystoreProperties.getProperty("keyAlias")
+    ?: localProperties.getProperty("RELEASE_KEY_ALIAS")
+    ?: localProperties.getProperty("keyAlias")
+    ?: System.getenv("RELEASE_KEY_ALIAS")
+    ?: System.getenv("KEY_ALIAS")
+
+val releaseKeyPassword = keystoreProperties.getProperty("RELEASE_KEY_PASSWORD")
+    ?: keystoreProperties.getProperty("keyPassword")
+    ?: localProperties.getProperty("RELEASE_KEY_PASSWORD")
+    ?: localProperties.getProperty("keyPassword")
+    ?: System.getenv("RELEASE_KEY_PASSWORD")
+    ?: System.getenv("KEY_PASSWORD")
+
+val keystoreFileObj = if (!releaseKeystoreFile.isNullOrEmpty()) {
+    val f = file(releaseKeystoreFile)
+    if (f.exists()) f else rootProject.file(releaseKeystoreFile)
+} else null
+
+val hasReleaseSigningConfig = keystoreFileObj != null &&
+        keystoreFileObj.exists() &&
+        !releaseKeystorePassword.isNullOrEmpty() &&
+        !releaseKeyAlias.isNullOrEmpty() &&
+        !releaseKeyPassword.isNullOrEmpty()
+
 android {
     namespace = "com.example.diytvos"
 
@@ -30,7 +81,7 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
 
         buildConfigField(
             "String",
@@ -39,8 +90,22 @@ android {
         )
     }
 
+    signingConfigs {
+        if (hasReleaseSigningConfig) {
+            create("release") {
+                storeFile = keystoreFileObj
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigningConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                 enable = true
                 packageScope = setOf(

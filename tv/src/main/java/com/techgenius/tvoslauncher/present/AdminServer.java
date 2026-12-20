@@ -128,7 +128,7 @@ final class AdminServer {
                 else if (e instanceof IllegalArgumentException && "Slide type is required".equals(msg))
                     msg = I18n.resourceString(context, R.string.presentation_type_required);
                 else if (e instanceof IllegalArgumentException) msg = tr(msg);
-                json(out, 500, new JSONObject().put("error", msg));
+                json(r, out, 500, new JSONObject().put("error", msg));
             }
         } catch (SocketException ignored) {
         } catch (Exception e) {
@@ -186,29 +186,37 @@ final class AdminServer {
     private void route(Req r, OutputStream out) throws Exception {
         String p = r.path;
         if ("OPTIONS".equals(r.method)) {
-            send(out, 200, "text/plain; charset=utf-8", new byte[0]);
+            send(r, out, 200, "text/plain; charset=utf-8", new byte[0]);
             return;
         }
         // Web app
-        if (p.equals("/") || p.equals("/index.html")) { asset(out, "index.html", "text/html; charset=utf-8"); return; }
-        if (p.equals("/app.css")) { asset(out, "app.css", "text/css; charset=utf-8"); return; }
-        if (p.equals("/app.js")) { appScript(out); return; }
-        if (p.equals("/logo.png")) { asset(out, "logo.png", "image/png"); return; }
-        if (p.equals("/icon.svg")) { asset(out, "icon.svg", "image/svg+xml"); return; }
-        if (p.equals("/api/info")) { json(out, 200, info()); return; }
+        if (p.equals("/") || p.equals("/index.html")) { asset(r, out, "index.html", "text/html; charset=utf-8"); return; }
+        if (p.equals("/app.css")) { asset(r, out, "app.css", "text/css; charset=utf-8"); return; }
+        if (p.equals("/app.js")) { appScript(r, out); return; }
+        if (p.equals("/logo.png")) { asset(r, out, "logo.png", "image/png"); return; }
+        if (p.equals("/icon.svg")) { asset(r, out, "icon.svg", "image/svg+xml"); return; }
+        if (p.equals("/api/info")) { json(r, out, 200, info()); return; }
         if (p.equals("/api/pair") && "POST".equals(r.method)) {
-            String token = pairing.pair(body(r).optString("pin"));
-            if (token == null) json(out, 403, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_that_pin_doesn_t_match_the_one_on_the_tv)));
-            else json(out, 200, new JSONObject().put("token", token));
+            Pairing.PairResult pairResult = pairing.pair(body(r).optString("pin"));
+            if (pairResult.status == Pairing.PairResult.Status.LOCKED_OUT) {
+                Map<String, String> extra = new HashMap<>();
+                extra.put("Retry-After", String.valueOf(pairResult.retryAfterSeconds));
+                long mins = Math.max(1L, pairResult.retryAfterSeconds / 60L);
+                json(r, out, 429, new JSONObject().put("error", "Too many failed pairing attempts. Locked out for " + mins + " minutes."), extra);
+            } else if (pairResult.status == Pairing.PairResult.Status.INVALID_PIN) {
+                json(r, out, 403, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_that_pin_doesn_t_match_the_one_on_the_tv)));
+            } else {
+                json(r, out, 200, new JSONObject().put("token", pairResult.token));
+            }
             return;
         }
-        if (!p.startsWith("/api/")) { asset(out, "index.html", "text/html; charset=utf-8"); return; }
+        if (!p.startsWith("/api/")) { asset(r, out, "index.html", "text/html; charset=utf-8"); return; }
 
         String auth = headerOr(r.headers, "authorization", "");
         String token = auth.startsWith("Bearer") ? auth.substring(6).trim() : r.query.get("token");
         if (!pairing.valid(token)) {
             drain(r);
-            json(out, 401, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_pair_with_the_tv_pin_first)));
+            json(r, out, 401, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_pair_with_the_tv_pin_first)));
             return;
         }
         String[] seg = p.replaceAll("^/+|/+$", "").split("/");
@@ -216,45 +224,45 @@ final class AdminServer {
         if (p.equals("/api/media") && "GET".equals(r.method)) {
             JSONArray a = new JSONArray();
             for (Model.Media m : repo.listMedia()) a.put(m.toJson());
-            json(out, 200, new JSONObject().put("media", a));
+            json(r, out, 200, new JSONObject().put("media", a));
         } else if (p.equals("/api/media") && "POST".equals(r.method)) {
             upload(r, out);
         } else if (seg.length == 4 && seg[1].equals("media") && seg[3].equals("file") && "GET".equals(r.method)) {
             mediaFile(r, out, seg[2]);
         } else if (seg.length == 3 && seg[1].equals("media") && "DELETE".equals(r.method)) {
-            if (!repo.deleteMedia(seg[2])) json(out, 404, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_media_item_not_found)));
+            if (!repo.deleteMedia(seg[2])) json(r, out, 404, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_media_item_not_found)));
             else {
                 gateway.reload();
-                json(out, 200, new JSONObject().put("deleted", true));
+                json(r, out, 200, new JSONObject().put("deleted", true));
             }
         } else if ((p.equals("/api/playlist") || p.equals("/api/playlists")) && "GET".equals(r.method)) {
-            if (p.equals("/api/playlists")) json(out, 200, new JSONObject().put("playlists", new JSONArray().put(repo.playlist().toJson())));
-            else json(out, 200, new JSONObject().put("playlist", repo.playlist().toJson()));
+            if (p.equals("/api/playlists")) json(r, out, 200, new JSONObject().put("playlists", new JSONArray().put(repo.playlist().toJson())));
+            else json(r, out, 200, new JSONObject().put("playlist", repo.playlist().toJson()));
         } else if (seg.length == 3 && seg[1].equals("playlists") && "GET".equals(r.method)) {
-            json(out, 200, new JSONObject().put("playlist", repo.playlist().toJson()));
+            json(r, out, 200, new JSONObject().put("playlist", repo.playlist().toJson()));
         } else if ((p.equals("/api/playlist") && "PUT".equals(r.method))
                 || (p.equals("/api/playlists") && "POST".equals(r.method))
                 || (seg.length == 3 && seg[1].equals("playlists") && "PUT".equals(r.method))) {
             savePlaylist(r, out, "POST".equals(r.method) ? 201 : 200);
         } else if (seg.length == 3 && seg[1].equals("playlists") && "DELETE".equals(r.method)) {
-            json(out, 400, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_default_playlist_cannot_be_deleted)));
+            json(r, out, 400, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_default_playlist_cannot_be_deleted)));
         } else if (seg.length == 4 && seg[1].equals("playlists") && seg[3].equals("activate") && "POST".equals(r.method)) {
             gateway.reload();
-            json(out, 200, new JSONObject().put("playlist", repo.playlist().toJson()));
+            json(r, out, 200, new JSONObject().put("playlist", repo.playlist().toJson()));
         } else if (p.equals("/api/playback/status") && "GET".equals(r.method)) {
-            json(out, 200, new JSONObject().put("playback", gateway.status().toJson()));
+            json(r, out, 200, new JSONObject().put("playback", gateway.status().toJson()));
         } else if (p.equals("/api/playback/control") && "POST".equals(r.method)) {
             String cmd = body(r).optString("command").toLowerCase(Locale.US);
             if (!cmd.matches("play|pause|next|previous|restart|showconnectioninfo|connectinfo|connection")) {
-                json(out, 400, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_unsupported_playback_command)));
+                json(r, out, 400, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_unsupported_playback_command)));
             } else if (!gateway.control(cmd)) {
-                json(out, 409, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_presentation_isn_t_on_screen_start_it_fr)));
+                json(r, out, 409, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_presentation_isn_t_on_screen_start_it_fr)));
             } else {
-                json(out, 200, new JSONObject().put("accepted", true));
+                json(r, out, 200, new JSONObject().put("accepted", true));
             }
         } else {
             drain(r);
-            json(out, 404, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_endpoint_not_found)));
+            json(r, out, 404, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_endpoint_not_found)));
         }
     }
 
@@ -278,12 +286,12 @@ final class AdminServer {
         List<Model.Slide> slides = Model.slidesFromRequest(body(r));
         List<String> errors = Model.validate(context, true, Repo.PLAYLIST_NAME, slides);
         if (!errors.isEmpty()) {
-            json(out, 400, new JSONObject().put("errors", new JSONArray(errors)));
+            json(r, out, 400, new JSONObject().put("errors", new JSONArray(errors)));
             return;
         }
         Model.Playlist p = repo.savePlaylist(slides);
         gateway.reload();
-        json(out, okStatus, new JSONObject().put("playlist", p.toJson()));
+        json(r, out, okStatus, new JSONObject().put("playlist", p.toJson()));
     }
 
     private String tr(String en) {
@@ -307,7 +315,7 @@ final class AdminServer {
                 String boundary = type.substring(b + 9).replace("\"", "").trim();
                 Multipart mp = Multipart.extract(raw, boundary, dir);
                 if (mp.file == null) {
-                    json(out, 400, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_upload_form_field_named_file_is_required)));
+                    json(r, out, 400, new JSONObject().put("error", I18n.resourceString(AdminServer.this.context, R.string.text_upload_form_field_named_file_is_required)));
                     return;
                 }
                 payload = mp.file;
@@ -318,7 +326,7 @@ final class AdminServer {
                 payload = raw;
             }
             Model.Media m = repo.saveUpload(payload, name == null ? "upload" : name, mime);
-            json(out, 201, new JSONObject().put("media", m.toJson()));
+            json(r, out, 201, new JSONObject().put("media", m.toJson()));
         } finally {
             raw.delete();
         }
@@ -421,20 +429,27 @@ final class AdminServer {
         Model.Media m = repo.getMedia(id);
         File f = m == null ? null : repo.file(m);
         if (f == null || !f.exists()) {
-            send(out, 404, "text/plain; charset=utf-8", "Not found".getBytes(StandardCharsets.UTF_8));
+            send(r, out, 404, "text/plain; charset=utf-8", "Not found".getBytes(StandardCharsets.UTF_8));
             return;
         }
         long len = f.length();
-        String head = "HTTP/1.1 200 OK\r\nContent-Type: " + m.mimeType + "\r\nContent-Length: " + len
-                + "\r\nCache-Control: private, max-age=3600\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
-        out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+        StringBuilder head = new StringBuilder();
+        head.append("HTTP/1.1 200 OK\r\nContent-Type: ").append(m.mimeType).append("\r\nContent-Length: ").append(len);
+        head.append("\r\nCache-Control: private, max-age=3600\r\n");
+        String allowedOrigin = getAllowedOrigin(r);
+        if (allowedOrigin != null) {
+            head.append("Access-Control-Allow-Origin: ").append(allowedOrigin).append("\r\n");
+            head.append("Vary: Origin\r\n");
+        }
+        head.append("Connection: close\r\n\r\n");
+        out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
         try (InputStream in = new FileInputStream(f)) {
             copy(in, out, len);
         }
         out.flush();
     }
 
-    private void appScript(OutputStream out) throws Exception {
+    private void appScript(Req r, OutputStream out) throws Exception {
         String[] keys = context.getResources().getStringArray(R.array.presentation_web_keys);
         android.content.res.TypedArray values =
                 context.getResources().obtainTypedArray(R.array.presentation_web_values);
@@ -465,15 +480,15 @@ final class AdminServer {
             body.write(("\"use strict\";\nconst I18N = " + translations + ";\n")
                     .getBytes(StandardCharsets.UTF_8));
             copy(in, body, Long.MAX_VALUE);
-            send(out, 200, "application/javascript; charset=utf-8", body.toByteArray());
+            send(r, out, 200, "application/javascript; charset=utf-8", body.toByteArray());
         }
     }
 
-    private void asset(OutputStream out, String name, String type) throws IOException {
+    private void asset(Req r, OutputStream out, String name, String type) throws IOException {
         try (InputStream in = context.getAssets().open("present/" + name)) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             copy(in, b, Long.MAX_VALUE);
-            send(out, 200, type, b.toByteArray());
+            send(r, out, 200, type, b.toByteArray());
         }
     }
 
@@ -503,20 +518,56 @@ final class AdminServer {
         }
     }
 
-    private static void json(OutputStream out, int status, JSONObject j) throws IOException {
-        send(out, status, "application/json; charset=utf-8", j.toString().getBytes(StandardCharsets.UTF_8));
+    private static String getAllowedOrigin(Req r) {
+        if (r == null) return null;
+        String origin = r.headers.get("origin");
+        if (origin == null || origin.isEmpty()) return null;
+        String lower = origin.toLowerCase(Locale.US);
+        if (lower.startsWith("http://localhost") || lower.startsWith("https://localhost") ||
+            lower.startsWith("http://127.0.0.1") || lower.startsWith("https://127.0.0.1") ||
+            lower.startsWith("http://192.168.") || lower.startsWith("https://192.168.") ||
+            lower.startsWith("http://10.") || lower.startsWith("https://10.") ||
+            lower.matches("^https?://172\\.(1[6-9]|2[0-9]|3[0-1])\\..*")) {
+            return origin;
+        }
+        return null;
     }
 
-    private static void send(OutputStream out, int status, String type, byte[] body) throws IOException {
-        String head = "HTTP/1.1 " + status + " " + reason(status) + "\r\n"
-                + "Content-Type: " + type + "\r\n"
-                + "Content-Length: " + body.length + "\r\n"
-                + "Access-Control-Allow-Origin: *\r\n"
-                + "Access-Control-Allow-Headers: Authorization, Content-Type, X-File-Name, X-File-Type\r\n"
-                + "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n"
-                + "Cache-Control: no-store\r\n"
-                + "Connection: close\r\n\r\n";
-        out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+    private static void json(Req r, OutputStream out, int status, JSONObject j) throws IOException {
+        json(r, out, status, j, null);
+    }
+
+    private static void json(Req r, OutputStream out, int status, JSONObject j, Map<String, String> extraHeaders) throws IOException {
+        send(r, out, status, "application/json; charset=utf-8", j.toString().getBytes(StandardCharsets.UTF_8), extraHeaders);
+    }
+
+    private static void send(Req r, OutputStream out, int status, String type, byte[] body) throws IOException {
+        send(r, out, status, type, body, null);
+    }
+
+    private static void send(Req r, OutputStream out, int status, String type, byte[] body, Map<String, String> extraHeaders) throws IOException {
+        StringBuilder head = new StringBuilder();
+        head.append("HTTP/1.1 ").append(status).append(" ").append(reason(status)).append("\r\n");
+        head.append("Content-Type: ").append(type).append("\r\n");
+        head.append("Content-Length: ").append(body.length).append("\r\n");
+
+        String allowedOrigin = getAllowedOrigin(r);
+        if (allowedOrigin != null) {
+            head.append("Access-Control-Allow-Origin: ").append(allowedOrigin).append("\r\n");
+            head.append("Vary: Origin\r\n");
+        }
+        head.append("Access-Control-Allow-Headers: Authorization, Content-Type, X-File-Name, X-File-Type\r\n");
+        head.append("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n");
+        head.append("Cache-Control: no-store\r\n");
+
+        if (extraHeaders != null) {
+            for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {
+                head.append(entry.getKey()).append(": ").append(entry.getValue()).append("\r\n");
+            }
+        }
+        head.append("Connection: close\r\n\r\n");
+
+        out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
         out.write(body);
         out.flush();
     }
