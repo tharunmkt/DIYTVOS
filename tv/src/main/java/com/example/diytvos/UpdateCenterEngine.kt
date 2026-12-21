@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -29,7 +30,17 @@ object UpdateCenterEngine {
     const val KEY_CACHED_RELEASE = "cached_release_json"
 
     const val MAX_APK_SIZE_BYTES = 50 * 1024 * 1024L // 50 MB
-    private val TRUSTED_HOST_SUFFIXES = listOf("github.com", "githubusercontent.com")
+    const val MAX_API_RESPONSE_BYTES = 5 * 1024 * 1024L // 5 MB
+    const val PINNED_TRUSTED_CERT_SHA256 = "0a3a1dd6ff5cba2cfdf7d1a85b9c0c1c4b7a8e0a882c07c0a381a24968ea4d30"
+
+    private val EXACT_APPROVED_HOSTS = setOf(
+        "github.com",
+        "api.github.com",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "codeload.github.com"
+    )
 
     data class ReleaseAsset(
         val name: String,
@@ -55,7 +66,14 @@ object UpdateCenterEngine {
     private fun isTrustedHost(host: String?): Boolean {
         if (host.isNullOrEmpty()) return false
         val lower = host.lowercase(Locale.ROOT)
-        return TRUSTED_HOST_SUFFIXES.any { lower == it || lower.endsWith(".$it") }
+        return EXACT_APPROVED_HOSTS.contains(lower)
+    }
+
+    private fun isSafeUrl(url: URL): Boolean {
+        if (!url.protocol.equals("https", ignoreCase = true)) return false
+        if (!url.userInfo.isNullOrEmpty()) return false // Reject embedded credentials in URL
+        if (url.port != -1 && url.port != 443) return false // Reject non-standard ports
+        return isTrustedHost(url.host)
     }
 
     fun getInstalledVersion(c: Context): InstalledVersion {
@@ -86,40 +104,90 @@ object UpdateCenterEngine {
     }
 
     suspend fun fetchLatestRelease(c: Context): ReleaseInfo? = withContext(Dispatchers.IO) {
+        var currentUrl = GITHUB_RELEASES_URL
+        var redirects = 0
+        val maxRedirects = 5
+
         try {
-            val url = URL(GITHUB_RELEASES_URL)
-            if (!url.protocol.equals("https", ignoreCase = true) || !isTrustedHost(url.host)) {
-                return@withContext null
-            }
-
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("User-Agent", "DIYTVOS-Launcher")
-            conn.setRequestProperty("Accept", "application/vnd.github.v3+json")
-            conn.connectTimeout = 12000
-            conn.readTimeout = 12000
-
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-
-                c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                    .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
-                    .putString(KEY_CACHED_RELEASE, text)
-                    .apply()
-
-                val releasesArr = JSONArray(text)
-                if (releasesArr.length() > 0) {
-                    val latestJson = releasesArr.getJSONObject(0)
-                    return@withContext parseReleaseInfo(latestJson)
+            while (redirects < maxRedirects) {
+                val url = URL(currentUrl)
+                if (!isSafeUrl(url)) {
+                    return@withContext null
                 }
-            } else {
-                conn.disconnect()
+
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = url.openConnection() as HttpURLConnection
+                    conn.instanceFollowRedirects = false
+                    conn.requestMethod = "GET"
+                    conn.setRequestProperty("User-Agent", "DIYTVOS-Launcher")
+                    conn.setRequestProperty("Accept", "application/vnd.github.v3+json")
+                    conn.connectTimeout = 12000
+                    conn.readTimeout = 12000
+                    conn.connect()
+
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location")
+                        if (loc.isNullOrEmpty()) return@withContext null
+                        currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) loc else URL(url, loc).toString()
+                        redirects++
+                        continue
+                    }
+
+                    if (code in 200..299) {
+                        val totalBytes = conn.contentLengthLong
+                        if (totalBytes > MAX_API_RESPONSE_BYTES) {
+                            return@withContext null
+                        }
+
+                        val inStream = conn.inputStream
+                        val baos = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var bytesRead: Int
+                        var totalRead = 0L
+
+                        try {
+                            while (inStream.read(buffer).also { bytesRead = it } != -1) {
+                                totalRead += bytesRead
+                                if (totalRead > MAX_API_RESPONSE_BYTES) {
+                                    throw IllegalStateException("API response exceeded max limit")
+                                }
+                                baos.write(buffer, 0, bytesRead)
+                            }
+                        } finally {
+                            try { inStream.close() } catch (_: Exception) {}
+                        }
+
+                        val text = baos.toString("UTF-8").trim()
+                        if (text.isEmpty()) return@withContext null
+
+                        // Validate JSON before saving to preferences/cache
+                        val releasesArr = JSONArray(text)
+                        if (releasesArr.length() > 0) {
+                            val latestJson = releasesArr.getJSONObject(0)
+                            val info = parseReleaseInfo(latestJson)
+                            if (info != null) {
+                                // Parsing succeeded: store timestamp and cached JSON
+                                c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                                    .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
+                                    .putString(KEY_CACHED_RELEASE, text)
+                                    .apply()
+
+                                return@withContext info
+                            }
+                        }
+                    } else {
+                        try { conn.errorStream?.close() } catch (_: Exception) {}
+                    }
+                } finally {
+                    try { conn?.disconnect() } catch (_: Exception) {}
+                }
+                break
             }
         } catch (_: Exception) {}
 
-        // Fallback to cached release if offline
+        // Fallback to cached release if offline or parsing error occurred
         val cached = c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_CACHED_RELEASE, null)
         if (!cached.isNullOrEmpty()) {
             try {
@@ -133,37 +201,45 @@ object UpdateCenterEngine {
         null
     }
 
-    private fun parseReleaseInfo(json: JSONObject): ReleaseInfo {
-        val tag = json.optString("tag_name", "v1.0.0")
-        val title = json.optString("name", tag)
-        val published = json.optString("published_at", "")
+    private fun parseReleaseInfo(json: JSONObject): ReleaseInfo? {
+        val tag = json.optString("tag_name", "").trim()
+        if (tag.isEmpty()) return null
+
+        val title = json.optString("name", tag).ifEmpty { tag }
+        val published = json.optString("published_at", "").trim()
         val body = json.optString("body", "No release notes available.")
 
         val assetsList = mutableListOf<ReleaseAsset>()
         var compUrl: String? = null
         var compSize: Long = 0L
 
-        val assetsArr = json.optJSONArray("assets")
-        if (assetsArr != null) {
-            for (i in 0 until assetsArr.length()) {
-                val a = assetsArr.getJSONObject(i)
-                val name = a.optString("name", "")
-                val size = a.optLong("size", 0L)
-                val downloadUrl = a.optString("browser_download_url", "")
-                if (name.isNotEmpty() && downloadUrl.isNotEmpty()) {
-                    val asset = ReleaseAsset(name, size, downloadUrl)
-                    assetsList.add(asset)
+        val assetsArr = json.optJSONArray("assets") ?: return null
+        for (i in 0 until assetsArr.length()) {
+            val a = assetsArr.getJSONObject(i)
+            val name = a.optString("name", "").trim()
+            val size = a.optLong("size", 0L)
+            val downloadUrl = a.optString("browser_download_url", "").trim()
 
-                    // Find compatible APK (prefer armeabi-v7a or .apk)
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        if (compUrl == null || name.contains("armeabi-v7a", ignoreCase = true) || name.contains("tv", ignoreCase = true)) {
-                            compUrl = downloadUrl
-                            compSize = size
+            if (name.isNotEmpty() && downloadUrl.isNotEmpty() && size > 0L && size <= MAX_APK_SIZE_BYTES) {
+                try {
+                    val assetUrl = URL(downloadUrl)
+                    if (isSafeUrl(assetUrl)) {
+                        val asset = ReleaseAsset(name, size, downloadUrl)
+                        assetsList.add(asset)
+
+                        // Find compatible APK (prefer armeabi-v7a or .apk)
+                        if (name.endsWith(".apk", ignoreCase = true)) {
+                            if (compUrl == null || name.contains("armeabi-v7a", ignoreCase = true) || name.contains("tv", ignoreCase = true)) {
+                                compUrl = downloadUrl
+                                compSize = size
+                            }
                         }
                     }
-                }
+                } catch (_: Exception) {}
             }
         }
+
+        if (compUrl.isNullOrEmpty()) return null
 
         return ReleaseInfo(
             tagName = tag,
@@ -203,9 +279,18 @@ object UpdateCenterEngine {
 
         val partFile = File(dir, "diytvos-update.apk.part")
         val finalFile = File(dir, "diytvos-update.apk")
+        val oldBackupFile = File(dir, "diytvos-update.apk.old")
 
-        if (partFile.exists()) partFile.delete()
-        if (finalFile.exists()) finalFile.delete()
+        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+
+        // Pre-download Recovery: if finalFile is missing but oldBackupFile exists, recover it first
+        if (!finalFile.exists() && oldBackupFile.exists()) {
+            val recovered = try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) { false }
+            if (!recovered && !finalFile.exists()) {
+                // Pre-download recovery failed and finalFile is missing; abort download to preserve oldBackupFile
+                return@withContext null
+            }
+        }
 
         var redirects = 0
         val maxRedirects = 5
@@ -213,93 +298,135 @@ object UpdateCenterEngine {
         try {
             while (redirects < maxRedirects) {
                 val parsedUrl = URL(currentUrl)
-                if (!parsedUrl.protocol.equals("https", ignoreCase = true) || !isTrustedHost(parsedUrl.host)) {
-                    if (partFile.exists()) partFile.delete()
+                if (!isSafeUrl(parsedUrl)) {
+                    if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
                     return@withContext null
                 }
 
-                val conn = parsedUrl.openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = false
-                conn.requestMethod = "GET"
-                conn.setRequestProperty("User-Agent", "DIYTVOS-Launcher")
-                conn.connectTimeout = 15000
-                conn.readTimeout = 15000
-                conn.connect()
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = parsedUrl.openConnection() as HttpURLConnection
+                    conn.instanceFollowRedirects = false
+                    conn.requestMethod = "GET"
+                    conn.setRequestProperty("User-Agent", "DIYTVOS-Launcher")
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 15000
+                    conn.connect()
 
-                val code = conn.responseCode
-                if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location")
-                    conn.disconnect()
-                    if (loc.isNullOrEmpty()) {
-                        if (partFile.exists()) partFile.delete()
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location")
+                        if (loc.isNullOrEmpty()) {
+                            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                            return@withContext null
+                        }
+                        currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) loc else URL(parsedUrl, loc).toString()
+                        redirects++
+                        continue
+                    }
+
+                    if (code !in 200..299) {
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
                         return@withContext null
                     }
-                    currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) loc else URL(parsedUrl, loc).toString()
-                    redirects++
-                    continue
-                }
 
-                if (code !in 200..299) {
-                    conn.disconnect()
-                    if (partFile.exists()) partFile.delete()
-                    return@withContext null
-                }
+                    val totalBytes = conn.contentLengthLong
+                    if (totalBytes > MAX_APK_SIZE_BYTES) {
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        return@withContext null
+                    }
 
-                val totalBytes = conn.contentLengthLong
-                if (totalBytes > MAX_APK_SIZE_BYTES) {
-                    conn.disconnect()
-                    if (partFile.exists()) partFile.delete()
-                    return@withContext null
-                }
+                    val inStream = conn.inputStream
+                    val outStream = FileOutputStream(partFile)
 
-                val inStream = conn.inputStream
-                val outStream = FileOutputStream(partFile)
+                    val buffer = ByteArray(8192)
+                    var bytesRead: Int
+                    var totalRead = 0L
 
-                val buffer = ByteArray(8192)
-                var bytesRead: Int
-                var totalRead = 0L
+                    try {
+                        while (inStream.read(buffer).also { bytesRead = it } != -1) {
+                            outStream.write(buffer, 0, bytesRead)
+                            totalRead += bytesRead
 
-                try {
-                    while (inStream.read(buffer).also { bytesRead = it } != -1) {
-                        outStream.write(buffer, 0, bytesRead)
-                        totalRead += bytesRead
+                            if (totalRead > MAX_APK_SIZE_BYTES) {
+                                throw IllegalStateException("Download size exceeded max limit")
+                            }
 
-                        if (totalRead > MAX_APK_SIZE_BYTES) {
-                            throw IllegalStateException("Download size exceeded max limit")
+                            if (totalBytes > 0) {
+                                val pct = ((totalRead * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                withContext(Dispatchers.Main) {
+                                    onProgress(pct)
+                                }
+                            }
                         }
+                        outStream.flush()
+                    } finally {
+                        try { outStream.close() } catch (_: Exception) {}
+                        try { inStream.close() } catch (_: Exception) {}
+                    }
 
-                        if (totalBytes > 0) {
-                            val pct = ((totalRead * 100L) / totalBytes).toInt()
-                            onProgress(pct.coerceIn(0, 100))
+                    if (totalRead <= 0L || (totalBytes > 0 && totalRead != totalBytes)) {
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        return@withContext null
+                    }
+
+                    // Validate package identity & signing cert on downloaded .part file BEFORE moving finalFile to backup
+                    val pInfo = c.packageManager.getPackageArchiveInfo(partFile.absolutePath, 0)
+                    if (pInfo == null || pInfo.packageName != c.packageName) {
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        return@withContext null
+                    }
+
+                    if (!verifyApkSigningCertificate(c, partFile)) {
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        return@withContext null
+                    }
+
+                    // Safe non-destructive backup strategy:
+                    if (finalFile.exists()) {
+                        if (oldBackupFile.exists()) {
+                            val deletedOld = try { oldBackupFile.delete() } catch (_: Exception) { false }
+                            if (!deletedOld && oldBackupFile.exists()) {
+                                if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                                return@withContext null
+                            }
+                        }
+                        val backupMoved = try { finalFile.renameTo(oldBackupFile) } catch (_: Exception) { false }
+                        if (!backupMoved) {
+                            // Moving finalFile to backup failed; keep finalFile intact and cancel replace
+                            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                            return@withContext null
                         }
                     }
-                    outStream.flush()
+
+                    val promoted = try { partFile.renameTo(finalFile) } catch (_: Exception) { false }
+                    if (promoted) {
+                        if (oldBackupFile.exists()) try { oldBackupFile.delete() } catch (_: Exception) {}
+                        return@withContext finalFile
+                    } else {
+                        // Restoration path: preserve previous valid APK if rename failed
+                        if (oldBackupFile.exists()) {
+                            try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) {}
+                        }
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        return@withContext null
+                    }
                 } finally {
-                    outStream.close()
-                    inStream.close()
-                    conn.disconnect()
-                }
-
-                if (totalRead <= 0L || (totalBytes > 0 && totalRead != totalBytes)) {
-                    if (partFile.exists()) partFile.delete()
-                    return@withContext null
-                }
-
-                if (partFile.renameTo(finalFile)) {
-                    return@withContext finalFile
-                } else {
-                    if (partFile.exists()) partFile.delete()
-                    return@withContext null
+                    try { conn?.disconnect() } catch (_: Exception) {}
                 }
             }
         } catch (_: Exception) {
-            if (partFile.exists()) partFile.delete()
-            if (finalFile.exists()) finalFile.delete()
+            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
         }
 
         null
     }
 
+    /**
+     * Compares the downloaded APK's signing certificate with the running application AND pinned release certificate.
+     * Note: Multi-signer or certificate rotation history cases are intentionally rejected
+     * to enforce single-signer identity match for DIYTVOS releases.
+     */
     fun verifyApkSigningCertificate(c: Context, apkFile: File): Boolean {
         return try {
             val pm = c.packageManager
@@ -316,7 +443,13 @@ object UpdateCenterEngine {
             val archiveCerts = getCertificateDigests(archiveInfo)
             val installedCerts = getCertificateDigests(installedInfo)
 
-            archiveCerts.isNotEmpty() && installedCerts.isNotEmpty() && archiveCerts.first() == installedCerts.first()
+            if (archiveCerts.size != 1 || installedCerts.size != 1) return false
+
+            val archiveDigest = archiveCerts.first().lowercase(Locale.ROOT)
+            val installedDigest = installedCerts.first().lowercase(Locale.ROOT)
+            val pinnedDigest = PINNED_TRUSTED_CERT_SHA256.lowercase(Locale.ROOT)
+
+            archiveDigest == installedDigest && archiveDigest == pinnedDigest
         } catch (_: Exception) {
             false
         }
@@ -326,15 +459,20 @@ object UpdateCenterEngine {
         val list = mutableListOf<String>()
         try {
             val md = MessageDigest.getInstance("SHA-256")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && pInfo.signingInfo != null) {
-                val sigs = if (pInfo.signingInfo.hasMultipleSigners()) {
-                    pInfo.signingInfo.apkContentsSigners
-                } else {
-                    pInfo.signingInfo.signingCertificateHistory
-                }
-                for (sig in sigs) {
-                    val digest = md.digest(sig.toByteArray())
-                    list.add(digest.joinToString("") { "%02x".format(it) })
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val sInfo = pInfo.signingInfo
+                if (sInfo != null) {
+                    val sigs = if (sInfo.hasMultipleSigners()) {
+                        sInfo.apkContentsSigners
+                    } else {
+                        sInfo.signingCertificateHistory
+                    }
+                    if (sigs != null) {
+                        for (sig in sigs) {
+                            val digest = md.digest(sig.toByteArray())
+                            list.add(digest.joinToString("") { "%02x".format(it) })
+                        }
+                    }
                 }
             } else {
                 @Suppress("DEPRECATION")
@@ -354,7 +492,7 @@ object UpdateCenterEngine {
         if (!apkFile.exists() || apkFile.length() <= 0) return "Downloaded APK file is invalid"
 
         val pInfo = c.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
-        if (pInfo != null && pInfo.packageName != null && pInfo.packageName != c.packageName) {
+        if (pInfo != null && pInfo.packageName != c.packageName) {
             return "Package name mismatch (${pInfo.packageName} vs ${c.packageName})"
         }
 
@@ -388,11 +526,17 @@ object UpdateCenterEngine {
         try {
             val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             if (dir != null && dir.exists()) {
+                val finalFile = File(dir, "diytvos-update.apk")
                 val files = dir.listFiles()
                 if (files != null) {
                     for (f in files) {
-                        if (f.name.endsWith(".apk", ignoreCase = true) || f.name.endsWith(".part", ignoreCase = true)) {
-                            f.delete()
+                        if (f.name.endsWith(".part", ignoreCase = true)) {
+                            try { f.delete() } catch (_: Exception) {}
+                        } else if (f.name.endsWith(".old", ignoreCase = true)) {
+                            // Only clean up .old backup if finalFile exists, has size > 0 AND passes certificate verification
+                            if (finalFile.exists() && finalFile.length() > 0 && verifyApkSigningCertificate(c, finalFile)) {
+                                try { f.delete() } catch (_: Exception) {}
+                            }
                         }
                     }
                 }

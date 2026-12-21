@@ -27,12 +27,17 @@ object VoiceAssistantOverlay {
 
     @JvmStatic
     fun dismiss() {
-        currentSessionId++ // Invalidate any stale recognition listener callbacks
+        currentSessionId++ // Invalidate any in-flight listener callbacks
         try {
             speechRecognizer?.stopListening()
-            speechRecognizer?.destroy()
-            speechRecognizer = null
         } catch (_: Exception) {}
+        try {
+            speechRecognizer?.cancel()
+        } catch (_: Exception) {}
+        try {
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {}
+        speechRecognizer = null
 
         val v = activeOverlay ?: return
         try {
@@ -64,7 +69,6 @@ object VoiceAssistantOverlay {
         }
 
         val density = host.resources.displayMetrics.density
-        val sessionAtStart = ++currentSessionId
 
         val root = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
@@ -183,10 +187,16 @@ object VoiceAssistantOverlay {
         }
 
         fun startListening() {
+            val sessionAtStart = ++currentSessionId
             try {
-                if (speechRecognizer == null) {
-                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(host)
+                if (speechRecognizer != null) {
+                    try { speechRecognizer?.stopListening() } catch (_: Exception) {}
+                    try { speechRecognizer?.cancel() } catch (_: Exception) {}
+                    try { speechRecognizer?.destroy() } catch (_: Exception) {}
+                    speechRecognizer = null
                 }
+
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(host)
 
                 speechRecognizer?.setRecognitionListener(object : RecognitionListener {
                     private fun isSessionValid(): Boolean = currentSessionId == sessionAtStart && activeOverlay != null

@@ -766,6 +766,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         if (activeInstance === this) activeInstance = null
+        try { VoiceAssistantOverlay.dismiss() } catch (_: Exception) {}
+        try { AiAssistantOverlay.dismiss() } catch (_: Exception) {}
         pkgReceiver?.let { unregisterReceiver(it) }
         netCallback?.let { cb ->
             try {
