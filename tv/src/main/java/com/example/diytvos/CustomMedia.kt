@@ -48,6 +48,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,6 +70,8 @@ object CustomMedia {
     private const val MAX_DECODE_PIXELS = 4L * 1024L * 1024L
     private const val MAX_ICO_BYTES = 4 * 1024 * 1024
 
+    private val safCacheLock = Any()
+    private val safGen = AtomicLong(0L)
     @Volatile
     private var cachedSafWall: Bitmap? = null
     @Volatile
@@ -2535,31 +2538,53 @@ object CustomMedia {
             .remove(KEY_SAF_WALLPAPER_URI)
             .remove(KEY_SAF_WALLPAPER_PERSISTABLE)
             .apply()
-        cachedSafWall = null
-        cachedSafWallUri = null
+        synchronized(safCacheLock) {
+            safGen.incrementAndGet()
+            cachedSafWall = null
+            cachedSafWallUri = null
+        }
     }
 
     @JvmStatic
     fun getSafWallpaperBitmap(c: Context?, maxW: Int, maxH: Int): Bitmap? {
         if (c == null) return null
         val uriStr = getSafWallpaperUri(c) ?: return null
-        val cached = cachedSafWall
-        if (cached != null && !cached.isRecycled && cachedSafWallUri == uriStr) {
-            return cached
-        }
-        return try {
-            val uri = Uri.parse(uriStr)
-            val decoded = decodeImageOrIcoFromUri(c, uri, maxW, maxH)
-            if (decoded != null) {
-                cachedSafWall = decoded
-                cachedSafWallUri = uriStr
+        val startGen: Long
+        synchronized(safCacheLock) {
+            val cached = cachedSafWall
+            if (cached != null && !cached.isRecycled && cachedSafWallUri == uriStr) {
+                return cached
             }
-            decoded
+            startGen = safGen.get()
+        }
+        val decoded = try {
+            val uri = Uri.parse(uriStr)
+            decodeImageOrIcoFromUri(c, uri, maxW, maxH)
         } catch (_: SecurityException) {
             // Permission revoked or USB disconnected; fall back cleanly to default wallpaper
             null
         } catch (_: Throwable) {
             null
+        }
+
+        if (decoded == null) return null
+
+        synchronized(safCacheLock) {
+            val curUri = getSafWallpaperUri(c)
+            if (safGen.get() == startGen && curUri == uriStr) {
+                cachedSafWall = decoded
+                cachedSafWallUri = uriStr
+                return decoded
+            } else {
+                if (!decoded.isRecycled) {
+                    try { decoded.recycle() } catch (_: Throwable) {}
+                }
+                val cached = cachedSafWall
+                if (cached != null && !cached.isRecycled && curUri != null && cachedSafWallUri == curUri) {
+                    return cached
+                }
+                return null
+            }
         }
     }
 
@@ -2585,18 +2610,38 @@ object CustomMedia {
             } catch (_: Throwable) {
             }
             val appCtx = act.applicationContext
+            val uriStr = uri.toString()
+            val startGen: Long
+            synchronized(safCacheLock) {
+                startGen = safGen.incrementAndGet()
+            }
+            prefs(appCtx).edit()
+                .putString(KEY_SAF_WALLPAPER_URI, uriStr)
+                .putBoolean(KEY_SAF_WALLPAPER_PERSISTABLE, persistableGranted)
+                .apply()
             Thread({
                 val bmp = decodeImageOrIcoFromUri(appCtx, uri, 1280, 720)
+                val published: Boolean
+                if (bmp != null) {
+                    synchronized(safCacheLock) {
+                        val curUri = getSafWallpaperUri(appCtx)
+                        if (safGen.get() == startGen && curUri == uriStr) {
+                            cachedSafWall = bmp
+                            cachedSafWallUri = uriStr
+                            published = true
+                        } else {
+                            published = false
+                            if (!bmp.isRecycled) {
+                                try { bmp.recycle() } catch (_: Throwable) {}
+                            }
+                        }
+                    }
+                } else {
+                    published = false
+                }
                 act.runOnUiThread {
                     if (act.isFinishing || act.isDestroyed) return@runOnUiThread
-                    if (bmp != null) {
-                        val uriStr = uri.toString()
-                        cachedSafWall = bmp
-                        cachedSafWallUri = uriStr
-                        prefs(appCtx).edit()
-                            .putString(KEY_SAF_WALLPAPER_URI, uriStr)
-                            .putBoolean(KEY_SAF_WALLPAPER_PERSISTABLE, persistableGranted)
-                            .apply()
+                    if (published) {
                         if (!persistableGranted) {
                             Toast.makeText(
                                 act,
@@ -2607,7 +2652,7 @@ object CustomMedia {
                             Toast.makeText(act, "Wallpaper updated", Toast.LENGTH_SHORT).show()
                         }
                         pick.onApplied?.run()
-                    } else {
+                    } else if (bmp == null) {
                         Toast.makeText(
                             act,
                             I18n.resourceString(act, R.string.text_could_not_load_selected_image),
@@ -3408,8 +3453,11 @@ object CustomMedia {
         cachedClassicWallTs = -1L
         cachedLockWall = null
         cachedLockWallTs = -1L
-        cachedSafWall = null
-        cachedSafWallUri = null
+        synchronized(safCacheLock) {
+            safGen.incrementAndGet()
+            cachedSafWall = null
+            cachedSafWallUri = null
+        }
         synchronized(redditBmpMap) { redditBmpMap.clear() }
         synchronized(folderCurrentBmpMap) { folderCurrentBmpMap.clear() }
     }

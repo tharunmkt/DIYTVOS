@@ -2467,6 +2467,10 @@ class MainActivity : Activity() {
 
     internal fun setWallpaper(style: String?) {
         if (wallDestroyed.get() || isFinishing || isDestroyed) return
+        if (Scenes.isScenesLook(this)) {
+            sceneHome?.sceneView?.syncSettings()
+            return
+        }
         val targetStyle = style ?: "aurora"
         val profileId = Profiles.current(this).id
         val gen = wallReqGen.incrementAndGet()

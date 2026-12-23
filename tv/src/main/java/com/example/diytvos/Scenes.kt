@@ -1139,6 +1139,7 @@ object Scenes {
         }
 
         private class LoadedScene(val spec: Spec) {
+            var safUri: String? = null
             var customTs = 0L
             var customFgTs = 0L
             var redditRequestedTs: Long? = null
@@ -1496,6 +1497,44 @@ object Scenes {
         }
 
         private fun loadSceneForId(c: Context, id: String): LoadedScene {
+            val safUriStr = if (CustomMedia.hasSafWallpaper(c)) CustomMedia.getSafWallpaperUri(c) else null
+            if (safUriStr != null) {
+                val safBmp = CustomMedia.getSafWallpaperBitmap(c, 1920, 1080)
+                if (safBmp != null && !safBmp.isRecycled) {
+                    val base = baseSceneId(id)
+                    val spec = byId(base)
+                    return LoadedScene(spec).apply {
+                        safUri = safUriStr
+                        ownsBg = false
+                        bg = safBmp
+                        val cSlot = customSlotFromId(base)
+                        if (cSlot > 0) {
+                            val fgTs = CustomMedia.getCustomSceneForegroundTimestamp(c, cSlot)
+                            customFgTs = fgTs
+                            ownsFg = false
+                            fg = CustomMedia.getCustomSceneForeground(c, cSlot, 1920, 1080)
+                        } else if (spec.fgAsset != null) {
+                            fg = loadAssetBitmap(c, spec.fgAsset, 1920, 1080)
+                        }
+                        if (spec.glassAsset != null) {
+                            val rawGlass = loadAssetBitmap(c, spec.glassAsset, 480, 270)
+                            if (rawGlass != null) {
+                                val baked = bakeGlassTexture(rawGlass, spec.darkClock, wetBlur = false)
+                                glassBaked = baked
+                                glassShader = BitmapShader(baked, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                                if (spec.waterSplit) {
+                                    val wetBaked = bakeGlassTexture(rawGlass, darkClock = false, wetBlur = true)
+                                    glassWetBaked = wetBaked
+                                    glassWetShader = BitmapShader(wetBaked, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                                }
+                                rawGlass.recycle()
+                            }
+                        } else {
+                            bakeLoadedGlassFromBg(this, spec.darkClock)
+                        }
+                    }
+                }
+            }
             val base = baseSceneId(id)
             val cSlot = customSlotFromId(base)
             if (cSlot > 0) {
@@ -1595,22 +1634,24 @@ object Scenes {
         private fun buildLoadKey(c: Context, id: String): String {
             val base = baseSceneId(id)
             val cSlot = customSlotFromId(base)
+            val safUri = if (CustomMedia.hasSafWallpaper(c)) CustomMedia.getSafWallpaperUri(c) else null
+            val safKey = if (!safUri.isNullOrEmpty()) "|saf|$safUri" else ""
             return when {
                 cSlot > 0 -> {
                     val ts = CustomMedia.getCustomSceneTimestamp(c, cSlot)
                     val fgTs = CustomMedia.getCustomSceneForegroundTimestamp(c, cSlot)
-                    "$id|custom|$ts|$fgTs"
+                    "$id|custom|$ts|$fgTs$safKey"
                 }
                 REDDIT_WALLPAPER_ID == base -> {
                     val rTs = CustomMedia.getRedditWallpaperTimestamp(c, CustomMedia.SCOPE_SCENE)
-                    "$id|reddit|$rTs"
+                    "$id|reddit|$rTs$safKey"
                 }
                 LOCK_CUSTOM_ID == base -> {
                     val ts = CustomMedia.getCustomLockTimestamp(c)
-                    "$id|lock|$ts"
+                    "$id|lock|$ts$safKey"
                 }
-                FOLDER_SHUFFLE_ID == base || LOCK_FOLDER_SHUFFLE_ID == base -> "$id|folder"
-                else -> "$id|builtin"
+                FOLDER_SHUFFLE_ID == base || LOCK_FOLDER_SHUFFLE_ID == base -> "$id|folder$safKey"
+                else -> "$id|builtin$safKey"
             }
         }
 
@@ -1628,6 +1669,8 @@ object Scenes {
             }
             val ls = cache[id] ?: return null
             if (ls.bg?.isRecycled != false) return null
+            val curSafUri = if (CustomMedia.hasSafWallpaper(c)) CustomMedia.getSafWallpaperUri(c) else null
+            if (ls.safUri != curSafUri) return null
             val base = baseSceneId(id)
             val cSlot = customSlotFromId(base)
             if (cSlot > 0) {
@@ -1738,6 +1781,11 @@ object Scenes {
                             return@post
                         }
                         if (targetIsLock != lockScreenMode || id != currentId || expectedAdvGen != advanceGen) {
+                            result.recycle()
+                            return@post
+                        }
+                        val curSafUri = if (CustomMedia.hasSafWallpaper(appCtx)) CustomMedia.getSafWallpaperUri(appCtx) else null
+                        if (result.safUri != curSafUri) {
                             result.recycle()
                             return@post
                         }

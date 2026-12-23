@@ -1043,11 +1043,7 @@ internal object ControlPanelOverlay {
             actions.add(Pair("Wallpaper Status: $statusText", null))
             actions.add(Pair("Select Wallpaper from USB / Local Storage", Runnable {
                 CustomMedia.launchSafWallpaperPicker(host) {
-                    if (!Scenes.isScenesLook(host)) {
-                        host.setWallpaper(host.wallStyle)
-                    } else {
-                        host.reload(null)
-                    }
+                    host.setWallpaper(host.wallStyle)
                     populate.run()
                 }
             }))
