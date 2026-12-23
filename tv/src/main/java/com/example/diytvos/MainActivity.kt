@@ -137,8 +137,13 @@ import java.util.Collections
 import java.util.Date
 import java.util.Locale
 import java.util.WeakHashMap
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.FutureTask
+import java.util.concurrent.Future
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
 
 /**
@@ -298,8 +303,36 @@ class MainActivity : Activity() {
     }
     internal val reloadRun: Runnable = Runnable { reload(currentKey()) }
 
-    private var wallPrefetch: FutureTask<Bitmap>? = null
-    private var wallPrefetchStyle: String? = null
+    private val wallExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        20L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(2),
+        { runnable ->
+            Thread({
+                try {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                } catch (_: Throwable) {
+                }
+                runnable.run()
+            }, "wall-loader").apply {
+                isDaemon = true
+            }
+        },
+        ThreadPoolExecutor.DiscardOldestPolicy()
+    ).apply {
+        allowCoreThreadTimeOut(true)
+    }
+    private val wallReqGen = AtomicInteger(0)
+    private val wallDestroyed = AtomicBoolean(false)
+    @Volatile
+    private var inFlightWallGen: Int = 0
+    @Volatile
+    private var inFlightWallStyle: String? = null
+    @Volatile
+    private var inFlightWallProfileId: String? = null
+    private var wallTaskFuture: Future<*>? = null
     private var scenesSyncedOnCreate: Boolean = false
     private var wasStopped: Boolean = false
     private var fromHomeNewIntent: Boolean = false
@@ -455,11 +488,11 @@ class MainActivity : Activity() {
         Clicks.init(this)
         val appsTask = io.submit { loadApps() }
         if (!Scenes.isScenesLook(this)) {
-            val wall = prefs.getString("wallpaper", "photo:tessellated-pavement.jpg") ?: "photo:tessellated-pavement.jpg"
-            val task = FutureTask { makeWallpaper(wall) }
-            wallPrefetch = task
-            wallPrefetchStyle = wall
-            Thread(task, "tvos-wallpaper").start()
+            val initWall = Profiles.homePrefs(this)
+                .getString("wallpaper", "photo:tessellated-pavement.jpg")
+                ?: "photo:tessellated-pavement.jpg"
+            wallStyle = initWall
+            setWallpaper(initWall)
         }
         if (Suggestions.prefs(this).getInt("cache_format", 0) != 3) {
             Suggestions.changed(this)
@@ -630,9 +663,14 @@ class MainActivity : Activity() {
             return
         }
         if (!Scenes.isScenesLook(this)) {
+            val activeProfileId = Profiles.current(this).id
             val ws = Profiles.homePrefs(this).getString("wallpaper", "photo:tessellated-pavement.jpg")
                 ?: "photo:tessellated-pavement.jpg"
-            if (ws != wallStyle || wallView.drawable == null || wasReturningFromSettings) {
+            val alreadyLoadingCurrent = inFlightWallGen != 0 &&
+                inFlightWallGen == wallReqGen.get() &&
+                inFlightWallStyle == ws &&
+                inFlightWallProfileId == activeProfileId
+            if (ws != wallStyle || (wallView.drawable == null && !alreadyLoadingCurrent) || wasReturningFromSettings) {
                 wallStyle = ws
                 setWallpaper(ws)
             }
@@ -781,6 +819,7 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             if (Scenes.isScenesLook(this)) {
+                cancelPendingWallpaper()
                 sceneHome?.sceneView?.setClassicWallpaperBitmap(null)
                 if (::wallView.isInitialized) {
                     wallView.setImageDrawable(null)
@@ -830,6 +869,9 @@ class MainActivity : Activity() {
         wakeReceiver?.let { unregisterReceiver(it) }
         handler.removeCallbacksAndMessages(null)
         stopSway(null)
+        wallDestroyed.set(true)
+        cancelPendingWallpaper()
+        wallExecutor.shutdownNow()
         io.shutdownNow()
         sceneHome?.let {
             it.sceneView.setClassicWallpaperBitmap(null)
@@ -861,10 +903,17 @@ class MainActivity : Activity() {
 
         wallView = ImageView(this)
         wallView.scaleType = ImageView.ScaleType.CENTER_CROP
+        val activeProfileId = Profiles.current(this).id
         wallStyle = Profiles.homePrefs(this).getString("wallpaper", "photo:tessellated-pavement.jpg")
             ?: "photo:tessellated-pavement.jpg"
         if (!Scenes.isScenesLook(this)) {
-            setWallpaper(wallStyle)
+            val matchesInFlight = inFlightWallGen != 0 &&
+                inFlightWallGen == wallReqGen.get() &&
+                inFlightWallStyle == wallStyle &&
+                inFlightWallProfileId == activeProfileId
+            if (!matchesInFlight) {
+                setWallpaper(wallStyle)
+            }
         }
         root.addView(wallView, match())
 
@@ -2058,6 +2107,7 @@ class MainActivity : Activity() {
             }
         }
         if (scenes) {
+            cancelPendingWallpaper()
             sceneHome?.sceneView?.setClassicWallpaperBitmap(null)
             wallView.setImageDrawable(null)
             wallBlur?.let { oldBlur ->
@@ -2406,25 +2456,96 @@ class MainActivity : Activity() {
         return cell
     }
 
+    private fun cancelPendingWallpaper() {
+        wallReqGen.incrementAndGet()
+        inFlightWallGen = 0
+        inFlightWallStyle = null
+        inFlightWallProfileId = null
+        wallTaskFuture?.cancel(false)
+        wallTaskFuture = null
+    }
+
     internal fun setWallpaper(style: String?) {
+        if (wallDestroyed.get() || isFinishing || isDestroyed) return
         val targetStyle = style ?: "aurora"
-        var wp: Bitmap? = null
-        val pref = wallPrefetch
-        if (pref != null && targetStyle == wallPrefetchStyle) {
-            try {
-                wp = pref.get()
-            } catch (_: Exception) {
+        val profileId = Profiles.current(this).id
+        val gen = wallReqGen.incrementAndGet()
+        inFlightWallGen = gen
+        inFlightWallStyle = targetStyle
+        inFlightWallProfileId = profileId
+        wallTaskFuture?.cancel(false)
+        val appCtx = applicationContext
+        val future = try {
+            wallExecutor.submit {
+                if (wallDestroyed.get() || gen != wallReqGen.get()) return@submit
+                val wp: Bitmap? = try {
+                    makeWallpaper(targetStyle)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (wp == null || wp.isRecycled || wallDestroyed.get() || gen != wallReqGen.get()) {
+                    handler.post {
+                        if (inFlightWallGen == gen) {
+                            inFlightWallGen = 0
+                            inFlightWallStyle = null
+                            inFlightWallProfileId = null
+                            wallTaskFuture = null
+                        }
+                    }
+                    return@submit
+                }
+                val newBlur: Bitmap? = try {
+                    Ui.glassBackdrop(wp, 192, 108)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (wallDestroyed.get() || gen != wallReqGen.get()) {
+                    handler.post {
+                        if (inFlightWallGen == gen) {
+                            inFlightWallGen = 0
+                            inFlightWallStyle = null
+                            inFlightWallProfileId = null
+                            wallTaskFuture = null
+                        }
+                    }
+                    return@submit
+                }
+                handler.post {
+                    if (inFlightWallGen == gen) {
+                        inFlightWallGen = 0
+                        inFlightWallStyle = null
+                        inFlightWallProfileId = null
+                        wallTaskFuture = null
+                    }
+                    if (wallDestroyed.get() || isFinishing || isDestroyed) return@post
+                    if (gen != wallReqGen.get()) return@post
+                    if (Profiles.current(appCtx).id != profileId) return@post
+                    if (Scenes.isScenesLook(appCtx)) return@post
+                    if (!::wallView.isInitialized) return@post
+                    if (wp.isRecycled) return@post
+                    wallView.setImageBitmap(wp)
+                    sceneHome?.sceneView?.setClassicWallpaperBitmap(wp)
+                    val oldBlur = wallBlur
+                    if (newBlur != null && !newBlur.isRecycled) {
+                        wallBlur = newBlur
+                        if (!heroShown || heroBlur == null || glassBg === oldBlur) glassBg = newBlur
+                    } else if (oldBlur != null && (!heroShown || heroBlur == null)) {
+                        glassBg = oldBlur
+                    }
+                    invalidateGlass()
+                }
             }
+        } catch (_: Throwable) {
+            null
         }
-        wallPrefetch = null
-        if (wp == null) wp = makeWallpaper(targetStyle)
-        wallView.setImageBitmap(wp)
-        sceneHome?.sceneView?.setClassicWallpaperBitmap(wp)
-        val oldBlur = wallBlur
-        val newBlur = Ui.glassBackdrop(wp, 192, 108)
-        wallBlur = newBlur
-        if (!heroShown || heroBlur == null || glassBg === oldBlur) glassBg = newBlur
-        invalidateGlass()
+        if (future != null && inFlightWallGen == gen) {
+            wallTaskFuture = future
+        } else if (future == null && inFlightWallGen == gen) {
+            inFlightWallGen = 0
+            inFlightWallStyle = null
+            inFlightWallProfileId = null
+            wallTaskFuture = null
+        }
     }
 
     internal fun invalidateGlass() {
@@ -2462,7 +2583,9 @@ class MainActivity : Activity() {
                     return bakeShade(copy)
                 } else {
                     CustomMedia.fetchNextRedditWallpaperAsync(this, CustomMedia.SCOPE_CLASSIC) {
-                        if (!Scenes.isScenesLook(this)) setWallpaper(wallStyle)
+                        if (!wallDestroyed.get() && !isFinishing && !isDestroyed && !Scenes.isScenesLook(this)) {
+                            setWallpaper(wallStyle)
+                        }
                     }
                 }
             } else if (subMode == CustomMedia.CUSTOM_MODE_FOLDER_SHUFFLE || FOLDER_SHUFFLE_WALL_KEY == style) {
