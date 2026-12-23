@@ -38,7 +38,10 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
@@ -1081,6 +1084,13 @@ object Scenes {
         private var fadeAnim: ValueAnimator? = null
         private var listener: OnSceneChangedListener? = null
         private var advanceGen = 0
+        private val loadStateLock = Any()
+        private val inFlightLoads = HashMap<String, Int>()
+        @Volatile
+        private var loadGen = 0
+        @Volatile
+        private var viewDisposed = false
+        private var redditFallbackForTs: Long? = null
 
         private var weatherTemp: String? = null
         private var weatherDesc: String? = null
@@ -1131,6 +1141,7 @@ object Scenes {
         private class LoadedScene(val spec: Spec) {
             var customTs = 0L
             var customFgTs = 0L
+            var redditRequestedTs: Long? = null
             var ownsBg = true
             var ownsFg = true
             var bg: Bitmap? = null
@@ -1230,8 +1241,17 @@ object Scenes {
                     it.remove()
                 }
             }
-            ensureLoaded(currentId)
-            notifySceneBackdrop()
+            if (REDDIT_WALLPAPER_ID == baseSceneId(currentId)) {
+                loadGen++
+                synchronized(loadStateLock) { inFlightLoads.clear() }
+            }
+            redditFallbackForTs = null
+            val cached = getCachedIfValid(context, currentId)
+            if (cached != null) {
+                notifySceneBackdrop()
+            } else {
+                requestAsyncLoad(currentId)
+            }
             cachedFrameKey = null
             invalidate()
         }
@@ -1267,9 +1287,13 @@ object Scenes {
             ) {
                 cache.remove(currentId)?.recycle()
             }
-            ensureLoaded(currentId)
-            evictUnusedScenes()
-            notifySceneBackdrop()
+            val cached = getCachedIfValid(c, currentId)
+            if (cached != null) {
+                evictUnusedScenes()
+                notifySceneBackdrop()
+            } else {
+                requestAsyncLoad(currentId)
+            }
             scheduleNextRotation()
             invalidate()
         }
@@ -1288,6 +1312,9 @@ object Scenes {
 
         fun releaseCache() {
             stop()
+            loadGen++
+            synchronized(loadStateLock) { inFlightLoads.clear() }
+            redditFallbackForTs = null
             for (ls in cache.values) {
                 ls.recycle()
             }
@@ -1305,11 +1332,23 @@ object Scenes {
             lastNotifiedBg = null
         }
 
-        fun getCurrentBgBitmap(): Bitmap? = ensureLoaded(currentId).bg
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            viewDisposed = false
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            viewDisposed = true
+            loadGen++
+            synchronized(loadStateLock) { inFlightLoads.clear() }
+        }
+
+        fun getCurrentBgBitmap(): Bitmap? = getCachedIfValid(context, currentId)?.bg
 
         private fun notifySceneBackdrop() {
             val cb = listener ?: return
-            val ls = ensureLoaded(currentId)
+            val ls = getCachedIfValid(context, currentId) ?: return
             if (ls.bg != null && ls.bg !== lastNotifiedBg) {
                 lastNotifiedBg = ls.bg
                 cb.onSceneChanged(ls.bg)
@@ -1477,8 +1516,8 @@ object Scenes {
                 }
             }
             if (REDDIT_WALLPAPER_ID == base) {
-                val rBmp = CustomMedia.getRedditWallpaperBitmap(c, CustomMedia.SCOPE_SCENE, 1920, 1080)
                 val rTs = CustomMedia.getRedditWallpaperTimestamp(c, CustomMedia.SCOPE_SCENE)
+                val rBmp = CustomMedia.getRedditWallpaperBitmap(c, CustomMedia.SCOPE_SCENE, 1920, 1080)
                 return LoadedScene(REDDIT_WALLPAPER_SPEC).apply {
                     if (rBmp != null && !rBmp.isRecycled) {
                         customTs = rTs
@@ -1486,6 +1525,7 @@ object Scenes {
                         bg = rBmp
                     } else {
                         customTs = -1L
+                        redditRequestedTs = rTs
                         ownsBg = true
                         bg = loadAssetBitmap(c, ALL[0].bgAsset, 1920, 1080)
                     }
@@ -1552,95 +1592,189 @@ object Scenes {
             }
         }
 
-        private fun ensureLoaded(id: String): LoadedScene {
-            val c = context
-            val wallBmp = classicWallBmp
-            if (classicClockOnlyMode && wallBmp != null && !wallBmp.isRecycled) {
-                var cls = cache["__classic_wall__"]
-                val genId = wallBmp.generationId.toLong()
-                if (cls != null && cls.bg === wallBmp && cls.customTs == genId && cls.glassBaked != null) {
-                    return cls
+        private fun buildLoadKey(c: Context, id: String): String {
+            val base = baseSceneId(id)
+            val cSlot = customSlotFromId(base)
+            return when {
+                cSlot > 0 -> {
+                    val ts = CustomMedia.getCustomSceneTimestamp(c, cSlot)
+                    val fgTs = CustomMedia.getCustomSceneForegroundTimestamp(c, cSlot)
+                    "$id|custom|$ts|$fgTs"
                 }
-                cls?.recycle()
-                cls = LoadedScene(ALL[0]).apply {
-                    customTs = genId
-                    ownsBg = false
-                    bg = wallBmp
+                REDDIT_WALLPAPER_ID == base -> {
+                    val rTs = CustomMedia.getRedditWallpaperTimestamp(c, CustomMedia.SCOPE_SCENE)
+                    "$id|reddit|$rTs"
                 }
-                bakeLoadedGlassFromBg(cls, false)
-                cache["__classic_wall__"] = cls
-                return cls
+                LOCK_CUSTOM_ID == base -> {
+                    val ts = CustomMedia.getCustomLockTimestamp(c)
+                    "$id|lock|$ts"
+                }
+                FOLDER_SHUFFLE_ID == base || LOCK_FOLDER_SHUFFLE_ID == base -> "$id|folder"
+                else -> "$id|builtin"
             }
-            var ls = cache[id]
+        }
+
+        private fun getCachedIfValid(c: Context, id: String): LoadedScene? {
+            val wallBmp = classicWallBmp
+            if (classicClockOnlyMode) {
+                if (wallBmp == null || wallBmp.isRecycled) return null
+                val cls = cache["__classic_wall__"]
+                val genId = wallBmp.generationId.toLong()
+                return if (cls != null && cls.bg === wallBmp && cls.customTs == genId && cls.glassBaked != null) {
+                    cls
+                } else {
+                    null
+                }
+            }
+            val ls = cache[id] ?: return null
+            if (ls.bg?.isRecycled != false) return null
             val base = baseSceneId(id)
             val cSlot = customSlotFromId(base)
             if (cSlot > 0) {
                 val ts = CustomMedia.getCustomSceneTimestamp(c, cSlot)
                 val fgTs = CustomMedia.getCustomSceneForegroundTimestamp(c, cSlot)
-                if (ls != null && ls.bg?.isRecycled == false &&
-                    ls.customTs == ts && ls.customFgTs == fgTs &&
+                return if (ls.customTs == ts && ls.customFgTs == fgTs &&
                     (ls.fg == null || ls.fg?.isRecycled == false)
                 ) {
-                    return ls
+                    ls
+                } else {
+                    null
                 }
-                ls?.recycle()
-                ls = loadSceneForId(c, id)
-                cache[id] = ls
-                return ls
             }
             if (REDDIT_WALLPAPER_ID == base) {
-                val rBmp = CustomMedia.getRedditWallpaperBitmap(c, CustomMedia.SCOPE_SCENE, 1920, 1080)
                 val rTs = CustomMedia.getRedditWallpaperTimestamp(c, CustomMedia.SCOPE_SCENE)
-                if (ls != null && ls.bg?.isRecycled == false &&
-                    ((rBmp != null && ls.bg === rBmp && ls.customTs == rTs) ||
-                            (rBmp == null && ls.customTs == -1L))
+                return if (ls.customTs == rTs ||
+                    (ls.customTs == -1L && redditFallbackForTs != null && redditFallbackForTs == rTs)
                 ) {
-                    return ls
+                    ls
+                } else {
+                    null
                 }
-                ls?.recycle()
-                ls = LoadedScene(REDDIT_WALLPAPER_SPEC).apply {
-                    if (rBmp != null && !rBmp.isRecycled) {
-                        customTs = rTs
-                        ownsBg = false
-                        bg = rBmp
-                    } else {
-                        customTs = -1L
-                        ownsBg = true
-                        bg = loadAssetBitmap(c, ALL[0].bgAsset, 1920, 1080)
-                        CustomMedia.fetchNextRedditWallpaperAsync(c, CustomMedia.SCOPE_SCENE) {
-                            cache.remove(id)
-                            cachedFrameKey = null
-                            notifySceneBackdrop()
-                            invalidate()
-                        }
-                    }
-                }
-                bakeLoadedGlassFromBg(ls, false)
-                cache[id] = ls
-                return ls
             }
             if (LOCK_CUSTOM_ID == base) {
                 val ts = CustomMedia.getCustomLockTimestamp(c)
-                if (ls != null && ls.bg?.isRecycled == false && ls.customTs == ts) {
-                    return ls
-                }
-                ls?.recycle()
-                ls = loadSceneForId(c, id)
-                cache[id] = ls
-                return ls
+                return if (ls.customTs == ts) ls else null
             }
-            if (FOLDER_SHUFFLE_ID == base || LOCK_FOLDER_SHUFFLE_ID == base) {
-                if (ls != null && ls.bg?.isRecycled == false) {
-                    return ls
-                }
-                ls = loadSceneForId(c, id)
-                cache[id] = ls
-                return ls
-            }
-            if (ls != null && ls.bg?.isRecycled == false) return ls
-            ls = loadSceneForId(c, id)
-            cache[id] = ls
             return ls
+        }
+
+        private fun finishInFlight(loadKey: String, reqGen: Int) {
+            synchronized(loadStateLock) {
+                if (inFlightLoads[loadKey] == reqGen) {
+                    inFlightLoads.remove(loadKey)
+                }
+            }
+        }
+
+        private fun requestAsyncLoad(id: String, classicWallSnapshot: Bitmap? = null) {
+            if (viewDisposed) return
+            val appCtx = context.applicationContext
+            val isClassicClock = classicClockOnlyMode
+            if (isClassicClock && (classicWallSnapshot == null || classicWallSnapshot.isRecycled)) return
+            val cacheKey = if (isClassicClock) "__classic_wall__" else id
+            val loadKey = if (isClassicClock) {
+                "__classic_wall__|${classicWallSnapshot!!.generationId}"
+            } else {
+                buildLoadKey(appCtx, id)
+            }
+            val reqGen: Int
+            synchronized(loadStateLock) {
+                if (inFlightLoads.containsKey(loadKey)) return
+                reqGen = loadGen
+                inFlightLoads[loadKey] = reqGen
+            }
+            val expectedAdvGen = advanceGen
+            val targetIsLock = lockScreenMode
+            val task = object : DroppableTask {
+                override fun onDropped() {
+                    finishInFlight(loadKey, reqGen)
+                }
+
+                override fun run() {
+                    var loaded: LoadedScene?
+                    try {
+                        if (viewDisposed || reqGen != loadGen) {
+                            finishInFlight(loadKey, reqGen)
+                            return
+                        }
+                        loaded = if (isClassicClock) {
+                            val wBmp = classicWallSnapshot!!
+                            if (wBmp.isRecycled) {
+                                null
+                            } else {
+                                LoadedScene(ALL[0]).apply {
+                                    customTs = wBmp.generationId.toLong()
+                                    ownsBg = false
+                                    bg = wBmp
+                                    bakeLoadedGlassFromBg(this, false)
+                                }
+                            }
+                        } else {
+                            loadSceneForId(appCtx, id)
+                        }
+                    } catch (_: Throwable) {
+                        loaded = null
+                    }
+                    val result = loaded
+                    val posted = handler.post {
+                        finishInFlight(loadKey, reqGen)
+                        if (viewDisposed || !isAttachedToWindow || reqGen != loadGen) {
+                            result?.recycle()
+                            return@post
+                        }
+                        if (result == null || result.bg == null || result.bg?.isRecycled == true) {
+                            result?.recycle()
+                            return@post
+                        }
+                        if (isClassicClock) {
+                            if (!classicClockOnlyMode || classicWallBmp !== classicWallSnapshot) {
+                                result.recycle()
+                                return@post
+                            }
+                            cache["__classic_wall__"]?.recycle()
+                            cache["__classic_wall__"] = result
+                            cachedFrameKey = null
+                            invalidate()
+                            return@post
+                        }
+                        if (targetIsLock != lockScreenMode || id != currentId || expectedAdvGen != advanceGen) {
+                            result.recycle()
+                            return@post
+                        }
+                        if (REDDIT_WALLPAPER_ID == baseSceneId(cacheKey)) {
+                            val curRTs = CustomMedia.getRedditWallpaperTimestamp(appCtx, CustomMedia.SCOPE_SCENE)
+                            if (result.customTs == -1L) {
+                                if (result.redditRequestedTs != curRTs) {
+                                    result.recycle()
+                                    return@post
+                                }
+                                redditFallbackForTs = result.redditRequestedTs
+                            } else {
+                                if (result.customTs != curRTs) {
+                                    result.recycle()
+                                    return@post
+                                }
+                                redditFallbackForTs = null
+                            }
+                        }
+                        val old = cache.put(cacheKey, result)
+                        if (old != null && old !== result) old.recycle()
+                        cachedFrameKey = null
+                        evictUnusedScenes()
+                        notifySceneBackdrop()
+                        invalidate()
+                    }
+                    if (!posted) {
+                        finishInFlight(loadKey, reqGen)
+                        result?.recycle()
+                    }
+                }
+            }
+            try {
+                SCENE_IO.execute(task)
+            } catch (_: Throwable) {
+                task.onDropped()
+            }
         }
 
         private fun frameBitmapConfig(): Bitmap.Config =
@@ -1685,7 +1819,23 @@ object Scenes {
                 return
             }
 
-            val cur = ensureLoaded(currentId)
+            val cur = getCachedIfValid(context, currentId)
+            if (cur == null) {
+                if (classicClockOnlyMode) {
+                    val wb = classicWallBmp
+                    if (wb != null && !wb.isRecycled) {
+                        requestAsyncLoad(currentId, wb)
+                    }
+                    return
+                }
+                if (prevFrame != null && !prevFrame.isRecycled) {
+                    canvas.drawBitmap(prevFrame, null, fullDstRect, null)
+                } else {
+                    canvas.drawColor(0xFF0A0E1C.toInt())
+                }
+                requestAsyncLoad(currentId)
+                return
+            }
             val fw = minOf(w, 1920)
             val fh = minOf(h, 1080)
             val cfg = frameBitmapConfig()
@@ -2354,7 +2504,41 @@ object Scenes {
         }
 
         companion object {
-            private val SCENE_IO: ExecutorService = Ui.newIdlePool(1, 20L, "scene-io")
+            private interface DroppableTask : Runnable {
+                fun onDropped()
+            }
+
+            private val SCENE_IO: ExecutorService = ThreadPoolExecutor(
+                1,
+                1,
+                20L,
+                TimeUnit.SECONDS,
+                ArrayBlockingQueue(4),
+                { runnable ->
+                    Thread({
+                        try {
+                            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                        } catch (_: Throwable) {
+                        }
+                        runnable.run()
+                    }, "scene-io-1").apply {
+                        isDaemon = true
+                    }
+                },
+                { r, executor ->
+                    if (!executor.isShutdown) {
+                        val dropped = executor.queue.poll()
+                        if (dropped is DroppableTask) dropped.onDropped()
+                        if (!executor.queue.offer(r)) {
+                            if (r is DroppableTask) r.onDropped()
+                        }
+                    } else if (r is DroppableTask) {
+                        r.onDropped()
+                    }
+                }
+            ).apply {
+                allowCoreThreadTimeOut(true)
+            }
             private const val DUO_SCALE_X = 0.86f
 
             private fun bakeLoadedGlassFromBg(ls: LoadedScene, darkClock: Boolean) {
