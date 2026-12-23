@@ -283,6 +283,7 @@ class MainActivity : Activity() {
     internal var composeCatalogActive: Boolean = false
     private val composeAppSearchQuery = mutableStateOf("")
     private var composeActiveTab = mutableStateOf("HOME")
+    private val composeThemeMode = mutableStateOf(DEFAULT_THEME_MODE)
 
     internal val shelfUpdate: Runnable = Runnable {
         if (focusedIndex >= 0 && focusedIndex < shown.size) {
@@ -1160,15 +1161,38 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- ComposeView integration
 
+    private val hiddenAppsMigrationLock = Any()
+
+    internal fun migrateHiddenAppsIfNeeded() {
+        val globalPrefs = getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
+        if (globalPrefs.getBoolean(PREF_HIDDEN_MIGRATED, false)) return
+        synchronized(hiddenAppsMigrationLock) {
+            if (globalPrefs.getBoolean(PREF_HIDDEN_MIGRATED, false)) return
+            val targetPrefs = Profiles.homePrefs(this)
+            val merged = HashSet<String>(targetPrefs.getStringSet(PREF_HIDDEN, Collections.emptySet()) ?: emptySet())
+            val composePrefs = getSharedPreferences(DIYTVOS_PREFS, Context.MODE_PRIVATE)
+            composePrefs.getStringSet(DIYTVOS_HIDDEN_KEY, Collections.emptySet())?.let { merged.addAll(it) }
+            globalPrefs.getStringSet(LEGACY_HIDDEN_KEY, Collections.emptySet())?.let { merged.addAll(it) }
+            val persisted = targetPrefs.edit()
+                .putStringSet(PREF_HIDDEN, merged)
+                .commit()
+            if (persisted) {
+                globalPrefs.edit()
+                    .putBoolean(PREF_HIDDEN_MIGRATED, true)
+                    .commit()
+            }
+        }
+    }
+
     internal fun getComposeHiddenApps(): Set<String> {
-        val sp = getSharedPreferences(DIYTVOS_PREFS, Context.MODE_PRIVATE)
-        val raw = sp.getStringSet(DIYTVOS_HIDDEN_KEY, Collections.emptySet())
-        return raw?.toSet() ?: emptySet()
+        migrateHiddenAppsIfNeeded()
+        return prefs.getStringSet(PREF_HIDDEN, Collections.emptySet())?.toSet() ?: emptySet()
     }
 
     internal fun saveComposeHiddenApps(hiddenSet: Set<String>) {
-        val sp = getSharedPreferences(DIYTVOS_PREFS, Context.MODE_PRIVATE)
-        sp.edit().putStringSet(DIYTVOS_HIDDEN_KEY, hiddenSet.toSet()).apply()
+        prefs.edit()
+            .putStringSet(PREF_HIDDEN, hiddenSet.toSet())
+            .apply()
     }
 
     internal fun toggleComposeHiddenApp(packageName: String?) {
@@ -1180,6 +1204,22 @@ class MainActivity : Activity() {
             updated.add(packageName)
         }
         saveComposeHiddenApps(updated)
+    }
+
+    internal fun getThemeMode(): String {
+        val raw = getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
+            .getString(PREF_THEME_MODE, DEFAULT_THEME_MODE)
+        return when (raw) {
+            "Dark Slate", "Midnight Blue", "Deep Obsidian", "Classic TV" -> raw
+            else -> DEFAULT_THEME_MODE
+        }
+    }
+
+    internal fun themeSurfaceColorInt(themeMode: String = getThemeMode()): Int = when (themeMode) {
+        "Midnight Blue" -> 0xFF090E1A.toInt()
+        "Deep Obsidian" -> 0xFF050507.toInt()
+        "Classic TV" -> 0xFF141821.toInt()
+        else -> 0xFF0F172A.toInt() // Dark Slate
     }
 
     internal fun classifyAppCategory(app: AppEntry): String {
@@ -1277,6 +1317,7 @@ class MainActivity : Activity() {
         val incomingQuery = initialSearchQuery.orEmpty()
         composeAppSearchQuery.value = incomingQuery
         composeActiveTab.value = startTab
+        composeThemeMode.value = getThemeMode()
         if (composeCatalogActive && composeCatalogView != null) {
             // Already open: update query/tab state in place without creating duplicate ComposeViews
             composeCatalogView?.requestFocus()
@@ -1406,7 +1447,7 @@ class MainActivity : Activity() {
 
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = androidx.compose.ui.graphics.Color(0xFF090E1A)
+            color = androidx.compose.ui.graphics.Color(themeSurfaceColorInt(composeThemeMode.value))
         ) {
             Column(
                 modifier = Modifier
@@ -4672,6 +4713,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- apps
 
     internal fun loadApps() {
+        migrateHiddenAppsIfNeeded()
         all.clear()
         apps.clear()
         otherApps.clear()
@@ -4878,6 +4920,7 @@ class MainActivity : Activity() {
     }
 
     internal fun reload(focusKey: String?) {
+        composeThemeMode.value = getThemeMode()
         loadApps()
         if (folderMode && otherApps.isEmpty()) folderMode = false
         if (!Scenes.isScenesLook(this)) {
@@ -5805,11 +5848,15 @@ class MainActivity : Activity() {
         const val FOLDER_KEY = "special:folder"
         const val PREF_ORDER = "order"
         const val PREF_HIDDEN = "hidden"
+        const val PREF_HIDDEN_MIGRATED = "hidden_apps_migrated_v1"
         const val PREF_OTHER = "other_apps"
+        const val PREF_THEME_MODE = "theme_mode"
+        const val DEFAULT_THEME_MODE = "Dark Slate"
         const val TV_SETTINGS = "com.android.tv.settings"
 
         const val DIYTVOS_PREFS = "DIYTVOS_SETTINGS"
         const val DIYTVOS_HIDDEN_KEY = "HIDDEN_APPS"
+        const val LEGACY_HIDDEN_KEY = "hidden_apps"
 
         /** Packages placed first (in this order) until the user rearranges the grid. */
         @JvmField val DEFAULT_ORDER: List<String> = listOf(

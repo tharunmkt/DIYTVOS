@@ -811,7 +811,8 @@ internal object ControlPanelOverlay {
             setPadding(40, 32, 40, 32)
             val rootBg = GradientDrawable().apply {
                 cornerRadius = 24f * host.resources.displayMetrics.density
-                setColor(Color.argb(245, 15, 23, 42))
+                val baseColor = host.themeSurfaceColorInt()
+                setColor(Color.argb(245, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)))
                 setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
             }
             background = rootBg
@@ -1008,13 +1009,12 @@ internal object ControlPanelOverlay {
 
     private fun showDockSettingsDialog(host: MainActivity) {
         showSubSettingsDialog(host, "Dock Configuration") { content, populate ->
-            val p = host.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
-            val dockRows = p.getInt("dock_rows", 1)
+            val dockRows = Scenes.getDockRows(host)
             val pinnedPkgs = PinnedAppsManager.getPinnedPackages(host)
             val actions = listOf(
                 Pair("Dock Rows: $dockRows (Click to toggle 1, 2, 3)", Runnable {
                     val nextRows = if (dockRows >= 3) 1 else dockRows + 1
-                    p.edit().putInt("dock_rows", nextRows).apply()
+                    Scenes.setDockRows(host, nextRows)
                     host.reload(null)
                     populate.run()
                 }),
@@ -1110,8 +1110,9 @@ internal object ControlPanelOverlay {
 
     private fun showAppOrganizationDialog(host: MainActivity) {
         showSubSettingsDialog(host, "App Organization & Hidden") { content, populate ->
-            val sp = host.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
-            val hiddenSet = sp.getStringSet("hidden_apps", emptySet()) ?: emptySet()
+            host.migrateHiddenAppsIfNeeded()
+            val sp = Profiles.homePrefs(host)
+            val hiddenSet = sp.getStringSet(MainActivity.PREF_HIDDEN, emptySet()) ?: emptySet()
             val info = TextView(host).apply {
                 text = "Hidden Apps count: ${hiddenSet.size}"
                 textSize = 14f
@@ -1120,7 +1121,9 @@ internal object ControlPanelOverlay {
             }
             content.addView(info)
             addActionPill(host, content, "Reset Hidden Apps (Show All)", Runnable {
-                sp.edit().remove("hidden_apps").apply()
+                sp.edit()
+                    .remove(MainActivity.PREF_HIDDEN)
+                    .apply()
                 host.toast("All hidden apps restored")
                 host.reload(null)
                 populate.run()
@@ -2463,7 +2466,8 @@ internal object ControlPanelOverlay {
             setPadding(40, 32, 40, 32)
             val rootBg = GradientDrawable().apply {
                 cornerRadius = 24f * host.resources.displayMetrics.density
-                setColor(Color.argb(245, 15, 23, 42))
+                val baseColor = host.themeSurfaceColorInt()
+                setColor(Color.argb(245, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)))
                 setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
             }
             background = rootBg

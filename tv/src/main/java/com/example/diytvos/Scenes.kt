@@ -387,7 +387,17 @@ object Scenes {
     @JvmStatic
     fun getDockRows(c: Context?): Int {
         if (c == null) return 1
-        return prefs(c).getInt("dock_rows", 1).coerceIn(1, 3)
+        val sp = prefs(c)
+        if (sp.contains("dock_rows")) {
+            return sp.getInt("dock_rows", 1).coerceIn(1, 3)
+        }
+        val legacy = c.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
+        if (legacy.contains("dock_rows")) {
+            val migrated = legacy.getInt("dock_rows", 1).coerceIn(1, 3)
+            sp.edit { putInt("dock_rows", migrated) }
+            return migrated
+        }
+        return 1
     }
 
     @JvmStatic
