@@ -193,6 +193,9 @@ class MainActivity : Activity() {
     /** What the grid currently shows: home apps (+ folder tile) or the folder's contents. */
     internal val shown: MutableList<AppEntry> = ArrayList()
     internal val tiles: MutableList<View> = ArrayList()
+    internal val pinnedTiles: MutableList<View> = ArrayList()
+    private val pinnedPkgs: MutableList<String> = ArrayList()
+    private var focusedPinnedIdx: Int = 0
     internal val handler: Handler = Handler(Looper.getMainLooper())
 
     internal lateinit var root: FrameLayout
@@ -2113,6 +2116,8 @@ class MainActivity : Activity() {
         content.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         while (content.childCount > 1) content.removeViewAt(1)
         tiles.clear()
+        pinnedTiles.clear()
+        pinnedPkgs.clear()
 
         if (!folderMode) {
             val allLoaded = ArrayList<AppEntry>(apps.size + otherApps.size)
@@ -2235,6 +2240,7 @@ class MainActivity : Activity() {
             label.gravity = Gravity.CENTER
 
             tile.setOnFocusChangeListener { v, has ->
+                if (has) focusedPinnedIdx = idx
                 cell.translationZ = if (has) dp(8).toFloat() else 0f
                 val targetScale = if (has) 1.08f else 1f
                 v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(if (has) 160 else 120)
@@ -2257,27 +2263,27 @@ class MainActivity : Activity() {
                     labels.add("Move Left")
                     actions.add(Runnable {
                         PinnedAppsManager.move(this, entry.pkg, -1)
-                        reload(entry.key)
+                        reload(entry.key, entry.pkg)
                     })
                 }
                 if (idx < pinnedEntries.lastIndex) {
                     labels.add("Move Right")
                     actions.add(Runnable {
                         PinnedAppsManager.move(this, entry.pkg, 1)
-                        reload(entry.key)
+                        reload(entry.key, entry.pkg)
                     })
                 }
                 labels.add("Unpin from Quick Bar")
                 actions.add(Runnable {
-                    val neighborKey = when {
-                        idx + 1 < pinnedEntries.size -> pinnedEntries[idx + 1].key
-                        idx - 1 >= 0 -> pinnedEntries[idx - 1].key
-                        shown.isNotEmpty() -> shown[0].key
+                    val neighborPinnedPkg = when {
+                        idx + 1 < pinnedEntries.size -> pinnedEntries[idx + 1].pkg
+                        idx - 1 >= 0 -> pinnedEntries[idx - 1].pkg
                         else -> null
                     }
+                    val fallbackKey = if (shown.isNotEmpty()) shown[0].key else null
                     PinnedAppsManager.unpin(this, entry.pkg)
                     toast("Unpinned ${entry.label ?: entry.pkg}")
-                    reload(neighborKey)
+                    reload(fallbackKey, neighborPinnedPkg)
                 })
                 dialogManager.showMenu(tile, entry.label ?: "", labels, actions, labels.lastIndex)
                 true
@@ -2291,6 +2297,8 @@ class MainActivity : Activity() {
             val clp = LinearLayout.LayoutParams(pW, ViewGroup.LayoutParams.WRAP_CONTENT)
             if (idx > 0) clp.leftMargin = pGap
             bar.addView(cell, clp)
+            pinnedTiles.add(tile)
+            pinnedPkgs.add(entry.pkg.orEmpty())
         }
         return bar
     }
@@ -3249,7 +3257,7 @@ class MainActivity : Activity() {
             heroRequested = true
             shelfView.requestFocus()
         } else {
-            focusIndex(Math.min(focusedIndex, COLS - 1))
+            focusPinnedOrDock(COLS)
         }
     }
 
@@ -4075,7 +4083,7 @@ class MainActivity : Activity() {
                 return true
             }
             if (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_BACK) {
-                if (down) focusIndex(Math.min(focusedIndex, Math.max(1, currentDockCols) - 1))
+                if (down) focusPinnedOrDock(currentDockCols)
                 return true
             }
             return false
@@ -4095,7 +4103,7 @@ class MainActivity : Activity() {
                 return true
             }
             if (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_BACK) {
-                if (down) focusIndex(Math.min(focusedIndex, Math.max(1, currentDockCols) - 1))
+                if (down) focusPinnedOrDock(currentDockCols)
                 return true
             }
             if (k == KeyEvent.KEYCODE_MENU) {
@@ -4103,6 +4111,35 @@ class MainActivity : Activity() {
                     val item = f.tag as SceneHome.WatchCardData
                     sceneHome?.showWatchCardMenu(f, item)
                     activeClassicCwPkg = null
+                }
+                return true
+            }
+            return false
+        }
+        val pIdx = pinnedTiles.indexOf(f)
+        if (pIdx >= 0) {
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (down && pIdx > 0) {
+                    focusedPinnedIdx = pIdx - 1
+                    pinnedTiles[focusedPinnedIdx].requestFocus()
+                }
+                return true
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down && pIdx + 1 < pinnedTiles.size) {
+                    focusedPinnedIdx = pIdx + 1
+                    pinnedTiles[focusedPinnedIdx].requestFocus()
+                }
+                return true
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_UP) {
+                if (down) focusAboveGrid(heroActive)
+                return true
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down && tiles.isNotEmpty()) {
+                    val cols = Math.max(1, currentDockCols)
+                    focusIndex(Math.min(focusedIndex, cols - 1))
                 }
                 return true
             }
@@ -4122,17 +4159,12 @@ class MainActivity : Activity() {
             if (k == KeyEvent.KEYCODE_DPAD_UP) {
                 if (down) {
                     if (i < cols) {
-                        val dashBox = classicDashboardBox
-                        val cwBox = classicCwBox
-                        if (!folderMode && dashBox != null && dashBox.visibility == View.VISIBLE && classicDashboardCards.isNotEmpty()) {
-                            focusRememberedClassicDashboardCard()
-                        } else if (!folderMode && cwBox != null && cwBox.visibility == View.VISIBLE && classicCwCards.isNotEmpty()) {
-                            classicCwCards[0].requestFocus()
-                        } else if (heroActive) {
-                            heroRequested = true
-                            shelfView.requestFocus()
+                        if (!folderMode && pinnedTiles.isNotEmpty()) {
+                            val target = focusedPinnedIdx.coerceIn(0, pinnedTiles.lastIndex)
+                            focusedPinnedIdx = target
+                            pinnedTiles[target].requestFocus()
                         } else {
-                            focusTop()
+                            focusAboveGrid(heroActive)
                         }
                     } else {
                         focusIndex(i - cols)
@@ -4152,6 +4184,31 @@ class MainActivity : Activity() {
             }
         }
         return false
+    }
+
+    private fun focusPinnedOrDock(cols: Int) {
+        if (!folderMode && pinnedTiles.isNotEmpty()) {
+            val target = focusedPinnedIdx.coerceIn(0, pinnedTiles.lastIndex)
+            focusedPinnedIdx = target
+            pinnedTiles[target].requestFocus()
+        } else {
+            focusIndex(Math.min(focusedIndex, Math.max(1, cols) - 1))
+        }
+    }
+
+    private fun focusAboveGrid(heroActive: Boolean) {
+        val dashBox = classicDashboardBox
+        val cwBox = classicCwBox
+        if (!folderMode && dashBox != null && dashBox.visibility == View.VISIBLE && classicDashboardCards.isNotEmpty()) {
+            focusRememberedClassicDashboardCard()
+        } else if (!folderMode && cwBox != null && cwBox.visibility == View.VISIBLE && classicCwCards.isNotEmpty()) {
+            classicCwCards[0].requestFocus()
+        } else if (heroActive) {
+            heroRequested = true
+            shelfView.requestFocus()
+        } else {
+            focusTop()
+        }
     }
 
     internal fun openHeroItem(it: Suggestions.Item) {
@@ -4919,7 +4976,8 @@ class MainActivity : Activity() {
         return Color.HSVToColor(hsv)
     }
 
-    internal fun reload(focusKey: String?) {
+    @JvmOverloads
+    internal fun reload(focusKey: String?, focusPinnedPkg: String? = null) {
         composeThemeMode.value = getThemeMode()
         loadApps()
         if (folderMode && otherApps.isEmpty()) folderMode = false
@@ -4932,8 +4990,14 @@ class MainActivity : Activity() {
         if (Scenes.isScenesLook(this) && sh != null) {
             sh.focusDock(Math.min(sh.focusedDockIdx, Math.max(0, sh.dockTiles.size - 1)))
         } else {
-            val i = if (focusKey == null) -1 else indexOfKey(focusKey)
-            focusIndex(if (i >= 0) i else Math.min(focusedIndex, Math.max(0, shown.size - 1)))
+            val pIdx = if (focusPinnedPkg.isNullOrBlank()) -1 else pinnedPkgs.indexOf(focusPinnedPkg)
+            if (pIdx >= 0 && pIdx < pinnedTiles.size) {
+                focusedPinnedIdx = pIdx
+                pinnedTiles[pIdx].requestFocus()
+            } else {
+                val i = if (focusKey == null) -1 else indexOfKey(focusKey)
+                focusIndex(if (i >= 0) i else Math.min(focusedIndex, Math.max(0, shown.size - 1)))
+            }
         }
     }
 

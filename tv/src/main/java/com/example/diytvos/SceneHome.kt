@@ -1914,39 +1914,40 @@ internal class SceneHome(val host: MainActivity) {
         val dockRows = getDockRows(host)
         val totalSlots = cols * dockRows
 
-        // Collect installed apps for Home and Other Apps
-        val homePool: MutableList<MainActivity.AppEntry> = ArrayList()
-        val seenPkgs: MutableSet<String?> = HashSet()
-        for (e in host.apps) {
-            if (MainActivity.SETTINGS_KEY == e.key || MainActivity.TV_SETTINGS == e.pkg) {
-                continue  // Settings has its own dedicated Gear tile in the dock
-            }
-            homePool.add(e)
-            if (e.pkg != null) seenPkgs.add(e.pkg)
-        }
+        val pools = buildDockCandidatePools()
+        val orderedPool = pools.orderedPool
 
-        val otherPool: MutableList<MainActivity.AppEntry?> = ArrayList()
-        for (o in host.otherApps) {
-            if (o == null) continue
-            if (MainActivity.SETTINGS_KEY == o.key || MainActivity.TV_SETTINGS == o.pkg) {
-                continue
-            }
-            if (o.pkg == null || !seenPkgs.contains(o.pkg)) {
-                otherPool.add(o)
-                if (o.pkg != null) seenPkgs.add(o.pkg)
+        // Show Other Apps (...) only when at least one eligible app is not represented in the
+        // visible dock (accounting for otherPool entries promoted into the dock via pinning).
+        val maxWithoutMore = max(1, totalSlots - 1)
+        val noMoreVisibleCount = min(maxWithoutMore, orderedPool.size)
+        val noMoreVisiblePkgs = HashSet<String>()
+        val noMoreVisibleKeys = HashSet<String>()
+        for (i in 0 until noMoreVisibleCount) {
+            val e = orderedPool[i]
+            val pkg = e.pkg
+            val key = e.key
+            if (!pkg.isNullOrBlank()) noMoreVisiblePkgs.add(pkg)
+            else if (!key.isNullOrBlank()) noMoreVisibleKeys.add(key)
+        }
+        val hasUnshownOther = pools.otherPool.any { o ->
+            val pkg = o.pkg
+            if (!pkg.isNullOrBlank()) {
+                !noMoreVisiblePkgs.contains(pkg)
+            } else {
+                val key = o.key
+                if (!key.isNullOrBlank()) !noMoreVisibleKeys.contains(key)
+                else orderedPool.take(noMoreVisibleCount).none { it === o }
             }
         }
-
-        // Determine if Other Apps (...) button is needed:
-        // Hidden when otherPool is empty AND all homePool apps + Gear fit in totalSlots.
-        val hasAnyOtherOrOverflow = otherPool.isNotEmpty() || (homePool.size + 1 > totalSlots)
+        val hasAnyOtherOrOverflow = (orderedPool.size > maxWithoutMore) || hasUnshownOther
 
         val maxDockApps =
-            if (hasAnyOtherOrOverflow) max(1, totalSlots - 2) else max(1, totalSlots - 1)
+            if (hasAnyOtherOrOverflow) max(1, totalSlots - 2) else maxWithoutMore
         currentMaxSingleRowApps = maxDockApps
 
         val visibleApps: MutableList<MainActivity.AppEntry> =
-            homePool.subList(0, min(maxDockApps, homePool.size))
+            orderedPool.subList(0, min(maxDockApps, orderedPool.size)).toMutableList()
 
         val gearEntry: MainActivity.AppEntry = MainActivity.AppEntry()
         gearEntry.key = GEAR_KEY
@@ -2264,25 +2265,77 @@ internal class SceneHome(val host: MainActivity) {
         showOtherAppsSheet(returnTile)
     }
 
-    private fun moveVisibleDockAppToOtherApps(targetApp: MainActivity.AppEntry?) {
-        if (targetApp == null) return
-        // Collect any implicit overflow apps in homePool beyond the currently visible dock apps
-        // so moving 1 visible dock app to Other Apps immediately reduces the dock length by 1 icon!
-        val homePool: MutableList<MainActivity.AppEntry?> = ArrayList()
+    private data class DockCandidatePools(
+        val homePool: List<MainActivity.AppEntry>,
+        val otherPool: List<MainActivity.AppEntry>,
+        val allCandidates: List<MainActivity.AppEntry>,
+        val orderedPool: List<MainActivity.AppEntry>
+    )
+
+    private fun buildDockCandidatePools(): DockCandidatePools {
+        val homePool = ArrayList<MainActivity.AppEntry>()
+        val seenPkgs = HashSet<String>()
         for (e in host.apps) {
             if (MainActivity.SETTINGS_KEY == e.key || MainActivity.TV_SETTINGS == e.pkg) {
-                continue
+                continue  // Settings has its own dedicated Gear tile in the dock
             }
             homePool.add(e)
+            val pkg = e.pkg
+            if (!pkg.isNullOrBlank()) seenPkgs.add(pkg)
         }
-        val visibleCount = min(currentMaxSingleRowApps, homePool.size)
-        if (homePool.size > visibleCount) {
-            val overflowToMove: MutableList<MainActivity.AppEntry?> =
+
+        val otherPool = ArrayList<MainActivity.AppEntry>()
+        for (o in host.otherApps) {
+            if (o == null) continue
+            if (MainActivity.SETTINGS_KEY == o.key || MainActivity.TV_SETTINGS == o.pkg) {
+                continue
+            }
+            val pkg = o.pkg
+            if (pkg.isNullOrBlank() || seenPkgs.add(pkg)) {
+                otherPool.add(o)
+            }
+        }
+
+        // Prioritize shared PinnedAppsManager entries at the front of the dock (no duplicate tiles,
+        // no overlapping rows, respects Scenes.getDockRows() and existing dock focus/launch paths).
+        val allCandidates = ArrayList<MainActivity.AppEntry>(homePool.size + otherPool.size)
+        allCandidates.addAll(homePool)
+        allCandidates.addAll(otherPool)
+
+        val pinnedResolved = PinnedAppsManager.resolveEntries(host, allCandidates)
+        val orderedPool = ArrayList<MainActivity.AppEntry>(homePool.size + pinnedResolved.size)
+        val placedPkgs = HashSet<String>()
+        for (p in pinnedResolved) {
+            val pkg = p.pkg
+            if (pkg.isNullOrBlank() || placedPkgs.add(pkg)) {
+                orderedPool.add(p)
+            }
+        }
+        for (e in homePool) {
+            val pkg = e.pkg
+            if (pkg.isNullOrBlank() || placedPkgs.add(pkg)) {
+                orderedPool.add(e)
+            }
+        }
+
+        return DockCandidatePools(homePool, otherPool, allCandidates, orderedPool)
+    }
+
+    private fun moveVisibleDockAppToOtherApps(targetApp: MainActivity.AppEntry?) {
+        if (targetApp == null) return
+        // Collect any implicit overflow apps in orderedPool beyond the currently visible dock apps
+        // so moving 1 visible dock app to Other Apps immediately reduces the dock length by 1 icon
+        // even when pinned Other Apps entries occupy visible dock slots.
+        val pools = buildDockCandidatePools()
+        val visibleCount = min(currentMaxSingleRowApps, pools.orderedPool.size)
+        if (pools.orderedPool.size > visibleCount) {
+            val overflowToMove: MutableList<MainActivity.AppEntry> =
                 ArrayList(
-                    homePool.subList(visibleCount, homePool.size)
+                    pools.orderedPool.subList(visibleCount, pools.orderedPool.size)
                 )
+            val originalHome = HashSet<MainActivity.AppEntry>(pools.homePool)
             for (ov in overflowToMove) {
-                if (ov !== targetApp) {
+                if (ov !== targetApp && originalHome.contains(ov)) {
                     host.setOtherApp(ov, true)
                 }
             }
@@ -2383,32 +2436,45 @@ internal class SceneHome(val host: MainActivity) {
             dashboardBox!!.animate().alpha(0f).setDuration(150).start()
         }
 
-        // Gather overflow apps from homePool + apps in otherApps
-        val homePool: MutableList<MainActivity.AppEntry> = ArrayList()
-        val seenPkgs: MutableSet<String?> = HashSet()
-        for (e in host.apps) {
-            if (MainActivity.SETTINGS_KEY == e.key || MainActivity.TV_SETTINGS == e.pkg) {
-                continue
-            }
-            homePool.add(e)
-            if (e.pkg != null) seenPkgs.add(e.pkg)
+        // Gather apps not currently visible in the dock using the same candidate ordering as rebuildDock()
+        val pools = buildDockCandidatePools()
+        val visibleDockPkgs = HashSet<String>()
+        val visibleDockKeys = HashSet<String>()
+        for (d in dockEntries) {
+            if (GEAR_KEY == d.key || MORE_KEY == d.key) continue
+            val pkg = d.pkg
+            val key = d.key
+            if (!pkg.isNullOrBlank()) visibleDockPkgs.add(pkg)
+            else if (!key.isNullOrBlank()) visibleDockKeys.add(key)
         }
+
         val popupApps: MutableList<MainActivity.AppEntry> = ArrayList()
-        if (homePool.size > currentMaxSingleRowApps) {
-            popupApps.addAll(homePool.subList(currentMaxSingleRowApps, homePool.size))
-        }
-        for (o in host.otherApps) {
-            if (o == null) continue
-            if (MainActivity.SETTINGS_KEY == o.key || MainActivity.TV_SETTINGS == o.pkg) {
-                continue
+        val popupSeenPkgs = HashSet<String>()
+        val popupSeenKeys = HashSet<String>()
+        fun addIfEligible(e: MainActivity.AppEntry) {
+            val pkg = e.pkg
+            if (!pkg.isNullOrBlank()) {
+                if (visibleDockPkgs.contains(pkg) || !popupSeenPkgs.add(pkg)) return
+            } else {
+                val key = e.key
+                if (!key.isNullOrBlank()) {
+                    if (visibleDockKeys.contains(key) || !popupSeenKeys.add(key)) return
+                } else if (dockEntries.any { it === e } || popupApps.any { it === e }) {
+                    return
+                }
             }
-            if (o.pkg == null || !seenPkgs.contains(o.pkg)) {
-                popupApps.add(o)
-                if (o.pkg != null) seenPkgs.add(o.pkg)
-            }
+            popupApps.add(e)
         }
-        if (popupApps.isEmpty()) {
-            popupApps.addAll(homePool)
+
+        val overflowStart = min(currentMaxSingleRowApps, pools.orderedPool.size)
+        for (i in overflowStart until pools.orderedPool.size) {
+            addIfEligible(pools.orderedPool[i])
+        }
+        for (i in 0 until overflowStart) {
+            addIfEligible(pools.orderedPool[i])
+        }
+        for (o in pools.otherPool) {
+            addIfEligible(o)
         }
 
         val panelW = dp(636f)
@@ -2886,6 +2952,40 @@ internal class SceneHome(val host: MainActivity) {
                 rebuildDock()
                 focusDock(min(index, max(0, dockTiles.size - 1)))
             })
+        }
+
+        if (!a.pkg.isNullOrBlank() && MainActivity.FOLDER_KEY != a.key && a.key?.startsWith("demo_app:") != true && MainActivity.INPUTS_KEY != a.key) {
+            val isPinned = PinnedAppsManager.isPinned(host, a.pkg)
+            if (isPinned) {
+                labels.add("Unpin from Quick Bar")
+                actions.add(Runnable {
+                    PinnedAppsManager.unpin(host, a.pkg)
+                    host.toast("Unpinned ${a.label ?: a.pkg}")
+                    rebuildDock()
+                    focusDock(min(index, max(0, dockTiles.size - 1)))
+                })
+            } else {
+                labels.add("Pin to Quick Bar")
+                actions.add(Runnable {
+                    when (PinnedAppsManager.pin(host, a.pkg)) {
+                        PinnedAppsManager.PinResult.PINNED -> {
+                            host.toast("Pinned ${a.label ?: a.pkg}")
+                            rebuildDock()
+                            val newIdx = dockEntries.indexOfFirst { it.pkg == a.pkg }
+                            focusDock(if (newIdx >= 0) newIdx else 0)
+                        }
+                        PinnedAppsManager.PinResult.LIMIT_REACHED -> {
+                            host.toast("Pinned bar is full (max ${PinnedAppsManager.MAX_PINNED} apps). Unpin an app first.")
+                        }
+                        PinnedAppsManager.PinResult.ALREADY_PINNED -> {
+                            host.toast("${a.label ?: a.pkg} is already pinned")
+                        }
+                        PinnedAppsManager.PinResult.INVALID -> {
+                            host.toast("Cannot pin this item")
+                        }
+                    }
+                })
+            }
         }
 
         if (a.pkg != null && a.key?.startsWith("demo_app:") != true && MainActivity.INPUTS_KEY != a.key) {

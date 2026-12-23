@@ -3215,6 +3215,7 @@ object CustomMedia {
             activity.runOnUiThread {
                 if (activity.isFinishing) return@runOnUiThread
                 if (success) {
+                    PinnedAppsManager.invalidateCache()
                     onRestored?.run()
                     AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                         .setTitle(I18n.resourceString(activity, R.string.text_settings_restored))

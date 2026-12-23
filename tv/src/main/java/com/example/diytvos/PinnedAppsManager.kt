@@ -21,32 +21,44 @@ object PinnedAppsManager {
         INVALID
     }
 
+    private val lock = Any()
+
     @Volatile
     private var cachedOrder: List<String>? = null
 
+    /** Clears the in-memory cache so the next read reloads from SharedPreferences (e.g., after settings restore). */
+    fun invalidateCache() {
+        synchronized(lock) {
+            cachedOrder = null
+        }
+    }
+
     fun getPinnedPackages(c: Context): List<String> {
         cachedOrder?.let { return it }
-        val raw = c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PINNED_PACKAGES, null)
-        val result = ArrayList<String>(MAX_PINNED)
-        if (!raw.isNullOrEmpty()) {
-            try {
-                val arr = JSONArray(raw)
-                val seen = HashSet<String>()
-                for (i in 0 until arr.length()) {
-                    if (result.size >= MAX_PINNED) break
-                    val pkg = arr.optString(i, "").trim()
-                    if (pkg.isNotEmpty() && seen.add(pkg)) {
-                        result.add(pkg)
+        synchronized(lock) {
+            cachedOrder?.let { return it }
+            val raw = c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_PINNED_PACKAGES, null)
+            val result = ArrayList<String>(MAX_PINNED)
+            if (!raw.isNullOrEmpty()) {
+                try {
+                    val arr = JSONArray(raw)
+                    val seen = HashSet<String>()
+                    for (i in 0 until arr.length()) {
+                        if (result.size >= MAX_PINNED) break
+                        val pkg = arr.optString(i, "").trim()
+                        if (pkg.isNotEmpty() && seen.add(pkg)) {
+                            result.add(pkg)
+                        }
                     }
+                } catch (_: Exception) {
+                    // Corrupt pref value: fall back cleanly to empty list
                 }
-            } catch (_: Exception) {
-                // Corrupt pref value: fall back cleanly to empty list
             }
+            val immutable = result.toList()
+            cachedOrder = immutable
+            return immutable
         }
-        val immutable = result.toList()
-        cachedOrder = immutable
-        return immutable
     }
 
     fun isPinned(c: Context, pkg: String?): Boolean {
@@ -57,35 +69,38 @@ object PinnedAppsManager {
     fun pin(c: Context, pkg: String?): PinResult {
         val clean = pkg?.trim().orEmpty()
         if (clean.isEmpty()) return PinResult.INVALID
-        val current = getPinnedPackages(c).toMutableList()
-        if (current.contains(clean)) return PinResult.ALREADY_PINNED
-        if (current.size >= MAX_PINNED) return PinResult.LIMIT_REACHED
-        current.add(clean)
-        save(c, current)
-        return PinResult.PINNED
+        synchronized(lock) {
+            val current = getPinnedPackages(c).toMutableList()
+            if (current.contains(clean)) return PinResult.ALREADY_PINNED
+            if (current.size >= MAX_PINNED) return PinResult.LIMIT_REACHED
+            current.add(clean)
+            return if (saveLocked(c, current)) PinResult.PINNED else PinResult.INVALID
+        }
     }
 
     fun unpin(c: Context, pkg: String?): Boolean {
         val clean = pkg?.trim().orEmpty()
         if (clean.isEmpty()) return false
-        val current = getPinnedPackages(c).toMutableList()
-        if (!current.remove(clean)) return false
-        save(c, current)
-        return true
+        synchronized(lock) {
+            val current = getPinnedPackages(c).toMutableList()
+            if (!current.remove(clean)) return false
+            return saveLocked(c, current)
+        }
     }
 
     fun move(c: Context, pkg: String?, delta: Int): Boolean {
         val clean = pkg?.trim().orEmpty()
         if (clean.isEmpty() || delta == 0) return false
-        val current = getPinnedPackages(c).toMutableList()
-        val idx = current.indexOf(clean)
-        if (idx < 0) return false
-        val target = (idx + delta).coerceIn(0, current.lastIndex)
-        if (target == idx) return false
-        val item = current.removeAt(idx)
-        current.add(target, item)
-        save(c, current)
-        return true
+        synchronized(lock) {
+            val current = getPinnedPackages(c).toMutableList()
+            val idx = current.indexOf(clean)
+            if (idx < 0) return false
+            val target = (idx + delta).coerceIn(0, current.lastIndex)
+            if (target == idx) return false
+            val item = current.removeAt(idx)
+            current.add(target, item)
+            return saveLocked(c, current)
+        }
     }
 
     /**
@@ -117,16 +132,19 @@ object PinnedAppsManager {
         return resolved
     }
 
-    private fun save(c: Context, list: List<String>) {
+    private fun saveLocked(c: Context, list: List<String>): Boolean {
         val bounded = list.distinct().take(MAX_PINNED)
         val arr = JSONArray()
         for (pkg in bounded) {
             arr.put(pkg)
         }
-        cachedOrder = bounded
-        c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val persisted = c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PINNED_PACKAGES, arr.toString())
-            .apply()
+            .commit()
+        if (persisted) {
+            cachedOrder = bounded
+        }
+        return persisted
     }
 }
