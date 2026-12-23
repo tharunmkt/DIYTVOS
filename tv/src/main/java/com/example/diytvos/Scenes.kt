@@ -1514,9 +1514,10 @@ object Scenes {
                 val spec = if (LOCK_FOLDER_SHUFFLE_ID == base) LOCK_FOLDER_SHUFFLE_SPEC else FOLDER_SHUFFLE_SPEC
                 return LoadedScene(spec).apply {
                     customTs = System.currentTimeMillis()
-                    ownsBg = true
+                    ownsBg = false
                     bg = CustomMedia.getNextShuffledFolderBitmap(c, scope, 1920, 1080, true)
                     if (bg == null) {
+                        ownsBg = true
                         bg = loadAssetBitmap(c, ALL[0].bgAsset, 1920, 1080)
                     }
                     bakeLoadedGlassFromBg(this, false)

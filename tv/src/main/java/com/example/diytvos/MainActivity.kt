@@ -781,11 +781,13 @@ class MainActivity : Activity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             if (Scenes.isScenesLook(this)) {
-                val dr = wallView.drawable
-                if (dr is BitmapDrawable) {
-                    val wb = dr.bitmap
+                sceneHome?.sceneView?.setClassicWallpaperBitmap(null)
+                if (::wallView.isInitialized) {
                     wallView.setImageDrawable(null)
-                    if (wb != null && !wb.isRecycled) wb.recycle()
+                }
+                wallBlur?.let { oldBlur ->
+                    if (glassBg === oldBlur) glassBg = null
+                    wallBlur = null
                 }
             }
             sceneHome?.let {
@@ -830,11 +832,16 @@ class MainActivity : Activity() {
         stopSway(null)
         io.shutdownNow()
         sceneHome?.let {
+            it.sceneView.setClassicWallpaperBitmap(null)
             it.sceneView.releaseCache()
             it.release()
         }
         if (::wallView.isInitialized) {
             wallView.setImageDrawable(null)
+        }
+        wallBlur?.let { oldBlur ->
+            if (glassBg === oldBlur) glassBg = null
+            wallBlur = null
         }
         composeAmbientView?.disposeComposition()
         composeAmbientView = null
@@ -2051,14 +2058,10 @@ class MainActivity : Activity() {
             }
         }
         if (scenes) {
-            val dr = wallView.drawable
-            if (dr is BitmapDrawable) {
-                val wb = dr.bitmap
-                wallView.setImageDrawable(null)
-                if (wb != null && !wb.isRecycled) wb.recycle()
-            }
-            wallBlur?.let { wb ->
-                if (!wb.isRecycled) wb.recycle()
+            sceneHome?.sceneView?.setClassicWallpaperBitmap(null)
+            wallView.setImageDrawable(null)
+            wallBlur?.let { oldBlur ->
+                if (glassBg === oldBlur) glassBg = null
                 wallBlur = null
             }
         } else {
@@ -2415,15 +2418,12 @@ class MainActivity : Activity() {
         }
         wallPrefetch = null
         if (wp == null) wp = makeWallpaper(targetStyle)
-        val dr = wallView.drawable
-        val oldWp = if (dr is BitmapDrawable) dr.bitmap else null
         wallView.setImageBitmap(wp)
         sceneHome?.sceneView?.setClassicWallpaperBitmap(wp)
-        if (oldWp != null && oldWp !== wp && !oldWp.isRecycled) oldWp.recycle()
         val oldBlur = wallBlur
-        wallBlur = Ui.glassBackdrop(wp, 192, 108)
-        if (!heroShown || heroBlur == null) glassBg = wallBlur
-        if (oldBlur != null && oldBlur !== wallBlur && !oldBlur.isRecycled) oldBlur.recycle()
+        val newBlur = Ui.glassBackdrop(wp, 192, 108)
+        wallBlur = newBlur
+        if (!heroShown || heroBlur == null || glassBg === oldBlur) glassBg = newBlur
         invalidateGlass()
     }
 
@@ -2459,7 +2459,6 @@ class MainActivity : Activity() {
                 val rb = CustomMedia.getRedditWallpaperBitmap(this, CustomMedia.SCOPE_CLASSIC, 1920, 1080)
                 if (rb != null && !rb.isRecycled) {
                     val copy = rb.copy(Bitmap.Config.ARGB_8888, true)
-                    if (copy !== rb) rb.recycle()
                     return bakeShade(copy)
                 } else {
                     CustomMedia.fetchNextRedditWallpaperAsync(this, CustomMedia.SCOPE_CLASSIC) {
@@ -2470,7 +2469,6 @@ class MainActivity : Activity() {
                 val folderBmp = CustomMedia.getNextShuffledFolderBitmap(this, CustomMedia.SCOPE_CLASSIC, 1920, 1080, true)
                 if (folderBmp != null && !folderBmp.isRecycled) {
                     val copy = folderBmp.copy(Bitmap.Config.ARGB_8888, true)
-                    if (copy !== folderBmp) folderBmp.recycle()
                     return bakeShade(copy)
                 }
             } else {
@@ -2485,7 +2483,6 @@ class MainActivity : Activity() {
             val folderBmp = CustomMedia.getNextShuffledFolderBitmap(this, CustomMedia.SCOPE_CLASSIC, 1920, 1080, true)
             if (folderBmp != null && !folderBmp.isRecycled) {
                 val copy = folderBmp.copy(Bitmap.Config.ARGB_8888, true)
-                if (copy !== folderBmp) folderBmp.recycle()
                 return bakeShade(copy)
             }
         }
