@@ -20,6 +20,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 @SuppressLint("StaticFieldLeak", "SetTextI18n")
@@ -99,6 +105,21 @@ internal object ControlPanelOverlay {
 
     private var inputsOverlay: View? = null
     private var overlayWindowManager: WindowManager? = null
+    private val overlayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var communityJob: Job? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+
+    /** Cancels background Community and Update Center coroutines when the host Activity is destroyed. */
+    @JvmStatic
+    fun cancelBackgroundJobs() {
+        communityJob?.cancel()
+        communityJob = null
+        updateCheckJob?.cancel()
+        updateCheckJob = null
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+    }
 
     @JvmStatic
     fun isShowing(): Boolean = inputsOverlay != null || presentationSettingsOverlay != null || personalizationOverlay != null
@@ -1076,28 +1097,36 @@ internal object ControlPanelOverlay {
     }
 
     private fun showProfilesManagerDialog(host: MainActivity) {
-        showSubSettingsDialog(host, "Profiles Manager") { content, populate ->
-            val sp = host.getSharedPreferences("diytvos_profiles", Context.MODE_PRIVATE)
-            val activeProfile = sp.getString("active_profile", "Default Profile") ?: "Default Profile"
+        showSubSettingsDialog(host, "Profiles Manager") { content, _ ->
+            val profiles = Profiles.list(host)
+            val currentProfile = Profiles.current(host)
 
             val titleTv = TextView(host).apply {
-                text = "Active Profile: $activeProfile"
+                text = "Active Profile: ${currentProfile.emoji} ${currentProfile.name} (${profiles.size}/${Profiles.MAX})"
                 textSize = 14f
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 12)
             }
             content.addView(titleTv)
 
-            val profiles = listOf("Default Profile", "Cinema Mode", "Family Mode", "Minimalist")
             for (prof in profiles) {
-                val active = prof == activeProfile
-                addActionPill(host, content, "${if (active) "★ " else "☆ "}$prof", Runnable {
-                    sp.edit().putString("active_profile", prof).apply()
-                    host.toast("Switched to $prof")
-                    host.reload(null)
-                    populate.run()
+                val active = prof.id == currentProfile.id
+                val pinTag = if (Profiles.hasPin(host, prof.id)) " [PIN]" else ""
+                val label = "${if (active) "★ " else "☆ "}${prof.emoji} ${prof.name}$pinTag"
+                addActionPill(host, content, label, Runnable {
+                    if (active) {
+                        host.toast("${prof.name} is already active")
+                        return@Runnable
+                    }
+                    dismissPersonalizationHub()
+                    host.pickProfile(prof.id, false)
                 })
             }
+
+            addActionPill(host, content, "👤 Open Profile Switcher & Manager", Runnable {
+                dismissPersonalizationHub()
+                host.showProfilePicker(false)
+            })
         }
     }
 
@@ -1891,46 +1920,57 @@ internal object ControlPanelOverlay {
             }
             content.addView(statusTv)
 
-            host.io.execute {
-                val catalog = kotlinx.coroutines.runBlocking { CommunityEngine.fetchCatalog(host) }
-                host.handler.post {
-                    statusTv.text = "Featured Community Extensions (${catalog.size}):"
+            communityJob?.cancel()
+            communityJob = overlayScope.launch {
+                val catalog = try {
+                    CommunityEngine.fetchCatalog(host)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                statusTv.text = "Featured Community Extensions (${catalog.size}):"
 
-                    for (item in catalog) {
-                        val capsStr = item.capabilities.joinToString(", ")
-                        val label = "${item.iconGlyph} ${item.name} v${item.version} [${item.category}]\n" +
-                                "By ${item.developer} | Rating: ★ ${item.rating} (${item.reviewCount} reviews)\n" +
-                                "Capabilities: $capsStr | Size: ${item.sizeKb} KB\n" +
-                                "Description: ${item.description}"
+                for (item in catalog) {
+                    val capsStr = item.capabilities.joinToString(", ")
+                    val label = "${item.iconGlyph} ${item.name} v${item.version} [${item.category}]\n" +
+                            "By ${item.developer} | Rating: ★ ${item.rating} (${item.reviewCount} reviews)\n" +
+                            "Capabilities: $capsStr | Size: ${item.sizeKb} KB\n" +
+                            "Description: ${item.description}"
 
-                        addActionPill(host, content, label, Runnable {
-                            showCommunityItemDetailDialog(host, item)
-                        })
-                    }
-
-                    val toolsHeader = TextView(host).apply {
-                        text = "MARKETPLACE ACTIONS"
-                        textSize = 13f
-                        setTextColor(Color.argb(255, 147, 197, 253))
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding(0, 16, 0, 8)
-                    }
-                    content.addView(toolsHeader)
-
-                    addActionPill(host, content, "↻ Refresh Community Catalog", Runnable {
-                        host.io.execute {
-                            kotlinx.coroutines.runBlocking { CommunityEngine.fetchCatalog(host, forceRefresh = true) }
-                            host.handler.post {
-                                host.toast("Catalog refreshed!")
-                                populate.run()
-                            }
-                        }
-                    })
-
-                    addActionPill(host, content, "⚙️ Community Marketplace Settings", Runnable {
-                        showCommunitySettingsDialog(host)
+                    addActionPill(host, content, label, Runnable {
+                        showCommunityItemDetailDialog(host, item)
                     })
                 }
+
+                val toolsHeader = TextView(host).apply {
+                    text = "MARKETPLACE ACTIONS"
+                    textSize = 13f
+                    setTextColor(Color.argb(255, 147, 197, 253))
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, 16, 0, 8)
+                }
+                content.addView(toolsHeader)
+
+                addActionPill(host, content, "↻ Refresh Community Catalog", Runnable {
+                    communityJob?.cancel()
+                    communityJob = overlayScope.launch {
+                        try {
+                            CommunityEngine.fetchCatalog(host, forceRefresh = true)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                        }
+                        if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                        host.toast("Catalog refreshed!")
+                        populate.run()
+                    }
+                })
+
+                addActionPill(host, content, "⚙️ Community Marketplace Settings", Runnable {
+                    showCommunitySettingsDialog(host)
+                })
             }
         }
     }
@@ -2066,46 +2106,62 @@ internal object ControlPanelOverlay {
 
             addActionPill(host, content, "🔍 Check for Updates (GitHub Releases)", Runnable {
                 statusTv.text = "Fetching latest releases from GitHub..."
-                host.io.execute {
-                    val rel = kotlinx.coroutines.runBlocking { UpdateCenterEngine.fetchLatestRelease(host) }
-                    host.handler.post {
-                        if (rel != null) {
-                            val hasUpdate = UpdateCenterEngine.hasNewerVersion(host, rel)
-                            val apkUrl = rel.compatibleApkUrl
-                            statusTv.text = "Latest Release: ${rel.tagName} (${rel.title})\n" +
-                                    "Published: ${rel.publishedAt}\n" +
-                                    "Update Status: ${if (hasUpdate) "New Update Available!" else "Up to Date"}\n\n" +
-                                    "Release Notes:\n${rel.body.take(300)}"
+                updateCheckJob?.cancel()
+                updateCheckJob = overlayScope.launch {
+                    val rel = try {
+                        UpdateCenterEngine.fetchLatestRelease(host)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                    if (rel != null) {
+                        val hasUpdate = UpdateCenterEngine.hasNewerVersion(host, rel)
+                        val apkUrl = rel.compatibleApkUrl
+                        statusTv.text = "Latest Release: ${rel.tagName} (${rel.title})\n" +
+                                "Published: ${rel.publishedAt}\n" +
+                                "Update Status: ${if (hasUpdate) "New Update Available!" else "Up to Date"}\n\n" +
+                                "Release Notes:\n${rel.body.take(300)}"
 
-                            if (!apkUrl.isNullOrEmpty()) {
-                                addActionPill(host, content, "⬇️ Download Compatible APK (${rel.tagName})", Runnable {
-                                    statusTv.text = "Downloading update APK from GitHub..."
-                                    host.io.execute {
-                                        val downloaded = kotlinx.coroutines.runBlocking {
-                                            UpdateCenterEngine.downloadApk(host, apkUrl) { pct ->
-                                                host.handler.post {
-                                                    statusTv.text = "Downloading APK: $pct%"
-                                                }
+                        if (!apkUrl.isNullOrEmpty()) {
+                            addActionPill(host, content, "⬇️ Download Compatible APK (${rel.tagName})", Runnable {
+                                if (updateDownloadJob?.isActive == true) {
+                                    host.toast("Update download already in progress")
+                                    return@Runnable
+                                }
+                                statusTv.text = "Downloading update APK from GitHub..."
+                                updateDownloadJob = overlayScope.launch {
+                                    val downloaded = try {
+                                        UpdateCenterEngine.downloadApk(host, apkUrl) { pct ->
+                                            if (statusTv.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
+                                                statusTv.text = "Downloading APK: $pct%"
                                             }
                                         }
-                                        host.handler.post {
-                                            if (downloaded != null && downloaded.exists()) {
-                                                downloadedApkFile = downloaded
-                                                statusTv.text = "Download complete: ${downloaded.name} (${downloaded.length() / 1024} KB).\nTap Install Update below."
-                                                addActionPill(host, content, "📦 Install Downloaded Update", Runnable {
-                                                    val res = UpdateCenterEngine.installApk(host, downloaded)
-                                                    statusTv.text = res
-                                                })
-                                            } else {
-                                                statusTv.text = "Download failed. Please check internet connection."
-                                            }
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                                    if (downloaded != null && downloaded.exists()) {
+                                        downloadedApkFile = downloaded
+                                        statusTv.text = "Download complete: ${downloaded.name} (${downloaded.length() / 1024} KB).\nTap Install Update below."
+                                        addActionPill(host, content, "📦 Install Downloaded Update", Runnable {
+                                            val res = UpdateCenterEngine.installApk(host, downloaded)
+                                            statusTv.text = res
+                                        })
+                                    } else {
+                                        val failure = UpdateCenterEngine.lastDownloadFailure
+                                        if (failure != UpdateCenterEngine.DownloadFailure.CANCELLED) {
+                                            statusTv.text = UpdateCenterEngine.userMessage(failure)
                                         }
                                     }
-                                })
-                            }
-                        } else {
-                            statusTv.text = "No published official release found on GitHub or network error."
+                                }
+                            })
                         }
+                    } else {
+                        statusTv.text = "No published official release found on GitHub or network error."
                     }
                 }
             })

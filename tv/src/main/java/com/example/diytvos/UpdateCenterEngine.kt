@@ -35,9 +35,42 @@ object UpdateCenterEngine {
     const val MAX_API_RESPONSE_BYTES = 5 * 1024 * 1024L // 5 MB
     const val PINNED_TRUSTED_CERT_SHA256 = "0a3a1dd6ff5cba2cfdf7d1a85b9c0c1c4b7a8e0a882c07c0a381a24968ea4d30"
 
+    enum class DownloadFailure {
+        INSUFFICIENT_STORAGE,
+        NETWORK_ERROR,
+        SERVER_ERROR,
+        INVALID_DOWNLOAD,
+        PACKAGE_VALIDATION_FAILED,
+        CERTIFICATE_VERIFICATION_FAILED,
+        FILE_OPERATION_FAILED,
+        CANCELLED,
+        UNEXPECTED_ERROR
+    }
+
+    fun userMessage(failure: DownloadFailure?): String = when (failure) {
+        DownloadFailure.INSUFFICIENT_STORAGE -> "Not enough storage space to download the update."
+        DownloadFailure.NETWORK_ERROR -> "Unable to connect. Please check your internet connection."
+        DownloadFailure.SERVER_ERROR -> "The update server could not complete the request."
+        DownloadFailure.INVALID_DOWNLOAD -> "The downloaded update is incomplete or invalid."
+        DownloadFailure.PACKAGE_VALIDATION_FAILED -> "This update is not compatible with DIYTVOS."
+        DownloadFailure.CERTIFICATE_VERIFICATION_FAILED -> "The update could not be verified and was rejected."
+        DownloadFailure.FILE_OPERATION_FAILED -> "Unable to save the downloaded update."
+        DownloadFailure.CANCELLED -> "Update download cancelled."
+        DownloadFailure.UNEXPECTED_ERROR, null -> "The update could not be completed. Please try again."
+    }
+
+    @Volatile
+    var lastDownloadFailure: DownloadFailure? = null
+        private set
+
     @Volatile
     var lastDownloadFailureReason: String? = null
         private set
+
+    private fun recordFailure(failure: DownloadFailure) {
+        lastDownloadFailure = failure
+        lastDownloadFailureReason = userMessage(failure)
+    }
 
     private val EXACT_APPROVED_HOSTS = setOf(
         "github.com",
@@ -279,6 +312,7 @@ object UpdateCenterEngine {
     }
 
     suspend fun downloadApk(c: Context, apkUrl: String, onProgress: (Int) -> Unit): File? = withContext(Dispatchers.IO) {
+        lastDownloadFailure = null
         lastDownloadFailureReason = null
         var currentUrl = apkUrl
         val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(c.filesDir, "downloads")
@@ -295,7 +329,7 @@ object UpdateCenterEngine {
             val recovered = try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) { false }
             if (!recovered && !finalFile.exists()) {
                 // Pre-download recovery failed and finalFile is missing; abort download to preserve oldBackupFile
-                lastDownloadFailureReason = "Could not recover previous update backup"
+                recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
                 return@withContext null
             }
         }
@@ -308,7 +342,7 @@ object UpdateCenterEngine {
                 val parsedUrl = URL(currentUrl)
                 if (!isSafeUrl(parsedUrl)) {
                     if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                    lastDownloadFailureReason = "Untrusted or unsafe download URL"
+                    recordFailure(DownloadFailure.SERVER_ERROR)
                     return@withContext null
                 }
 
@@ -327,7 +361,7 @@ object UpdateCenterEngine {
                         val loc = conn.getHeaderField("Location")
                         if (loc.isNullOrEmpty()) {
                             if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                            lastDownloadFailureReason = "Invalid redirect response"
+                            recordFailure(DownloadFailure.SERVER_ERROR)
                             return@withContext null
                         }
                         currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) loc else URL(parsedUrl, loc).toString()
@@ -337,14 +371,14 @@ object UpdateCenterEngine {
 
                     if (code !in 200..299) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                        lastDownloadFailureReason = "Download failed (HTTP $code)"
+                        recordFailure(DownloadFailure.SERVER_ERROR)
                         return@withContext null
                     }
 
                     val totalBytes = conn.contentLengthLong
                     if (totalBytes > MAX_APK_SIZE_BYTES) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                        lastDownloadFailureReason = "Update package exceeds maximum allowed size"
+                        recordFailure(DownloadFailure.INVALID_DOWNLOAD)
                         return@withContext null
                     }
 
@@ -352,7 +386,7 @@ object UpdateCenterEngine {
                     val requiredBytes = (if (totalBytes > 0L) totalBytes else MAX_APK_SIZE_BYTES) + DISK_SPACE_OVERHEAD_BYTES
                     if (!hasEnoughDiskSpace(dir, requiredBytes)) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                        lastDownloadFailureReason = "Insufficient storage space for update download"
+                        recordFailure(DownloadFailure.INSUFFICIENT_STORAGE)
                         return@withContext null
                     }
 
@@ -366,10 +400,16 @@ object UpdateCenterEngine {
 
                     try {
                         while (inStream.read(buffer).also { bytesRead = it } != -1) {
+                            kotlinx.coroutines.currentCoroutineContext().let { ctx ->
+                                if (!ctx[kotlinx.coroutines.Job]!!.isActive) {
+                                    throw kotlinx.coroutines.CancellationException("Update download cancelled")
+                                }
+                            }
                             outStream.write(buffer, 0, bytesRead)
                             totalRead += bytesRead
 
                             if (totalRead > MAX_APK_SIZE_BYTES) {
+                                recordFailure(DownloadFailure.INVALID_DOWNLOAD)
                                 throw IllegalStateException("Download size exceeded max limit")
                             }
 
@@ -391,6 +431,7 @@ object UpdateCenterEngine {
 
                     if (totalRead <= 0L || (totalBytes > 0 && totalRead != totalBytes)) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        recordFailure(DownloadFailure.INVALID_DOWNLOAD)
                         return@withContext null
                     }
 
@@ -398,11 +439,13 @@ object UpdateCenterEngine {
                     val pInfo = c.packageManager.getPackageArchiveInfo(partFile.absolutePath, 0)
                     if (pInfo == null || pInfo.packageName != c.packageName) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        recordFailure(DownloadFailure.PACKAGE_VALIDATION_FAILED)
                         return@withContext null
                     }
 
                     if (!verifyApkSigningCertificate(c, partFile)) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        recordFailure(DownloadFailure.CERTIFICATE_VERIFICATION_FAILED)
                         return@withContext null
                     }
 
@@ -412,6 +455,7 @@ object UpdateCenterEngine {
                             val deletedOld = try { oldBackupFile.delete() } catch (_: Exception) { false }
                             if (!deletedOld && oldBackupFile.exists()) {
                                 if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                                recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
                                 return@withContext null
                             }
                         }
@@ -419,6 +463,7 @@ object UpdateCenterEngine {
                         if (!backupMoved) {
                             // Moving finalFile to backup failed; keep finalFile intact and cancel replace
                             if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                            recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
                             return@withContext null
                         }
                     }
@@ -426,6 +471,8 @@ object UpdateCenterEngine {
                     val promoted = try { partFile.renameTo(finalFile) } catch (_: Exception) { false }
                     if (promoted) {
                         if (oldBackupFile.exists()) try { oldBackupFile.delete() } catch (_: Exception) {}
+                        lastDownloadFailure = null
+                        lastDownloadFailureReason = null
                         return@withContext finalFile
                     } else {
                         // Restoration path: preserve previous valid APK if rename failed
@@ -433,14 +480,28 @@ object UpdateCenterEngine {
                             try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) {}
                         }
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
                         return@withContext null
                     }
                 } finally {
                     try { conn?.disconnect() } catch (_: Exception) {}
                 }
             }
+            if (lastDownloadFailure == null) {
+                recordFailure(DownloadFailure.SERVER_ERROR)
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+            recordFailure(DownloadFailure.CANCELLED)
+            throw ce
+        } catch (_: java.io.IOException) {
+            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+            recordFailure(DownloadFailure.NETWORK_ERROR)
         } catch (_: Exception) {
             if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+            if (lastDownloadFailure == null) {
+                recordFailure(DownloadFailure.UNEXPECTED_ERROR)
+            }
         }
 
         null

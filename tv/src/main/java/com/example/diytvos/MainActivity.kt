@@ -811,6 +811,7 @@ class MainActivity : Activity() {
         try { VoiceAssistantEngine.shutdownTts() } catch (_: Exception) {}
         try { SmartHomeEngine.cancelDiscovery() } catch (_: Exception) {}
         try { AiAssistantOverlay.dismiss() } catch (_: Exception) {}
+        try { ControlPanelOverlay.cancelBackgroundJobs() } catch (_: Exception) {}
         pkgReceiver?.let { unregisterReceiver(it) }
         netCallback?.let { cb ->
             try {

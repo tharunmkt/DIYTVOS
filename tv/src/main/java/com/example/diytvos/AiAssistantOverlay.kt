@@ -10,16 +10,37 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 object AiAssistantOverlay {
 
+    private val overlayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
     private var activeOverlay: View? = null
+
+    @Volatile
+    private var activeJob: Job? = null
+
+    @Volatile
+    private var currentSessionId: Long = 0L
+
+    @Volatile
+    private var activeRequestId: Long = 0L
 
     @JvmStatic
     fun dismiss() {
+        currentSessionId++
+        activeRequestId++
+        val job = activeJob
+        activeJob = null
+        job?.cancel()
+
         val v = activeOverlay ?: return
         try {
             val parent = v.parent as? ViewGroup
@@ -75,6 +96,20 @@ object AiAssistantOverlay {
             setPadding(0, 0, 0, (12 * density).toInt())
         }
         content.addView(titleTv)
+
+        val container = FrameLayout(host).apply {
+            setBackgroundColor(Color.argb(180, 0, 0, 0))
+            addView(root, FrameLayout.LayoutParams((580 * density).toInt().coerceAtMost(host.screenW - 40), (host.screenH * 0.85f).toInt(), Gravity.CENTER))
+            setOnClickListener { dismiss() }
+        }
+        val sessionAtShow = ++currentSessionId
+
+        fun isSessionValid(reqId: Long): Boolean =
+            sessionAtShow == currentSessionId &&
+                    reqId == activeRequestId &&
+                    activeOverlay === container &&
+                    !host.isFinishing &&
+                    !host.isDestroyed
 
         fun updateUI() {
             content.removeAllViews()
@@ -150,9 +185,21 @@ object AiAssistantOverlay {
 
                     setOnClickListener {
                         titleTv.text = "🤖 Processing \"$prompt\"..."
-                        GlobalScope.launch(Dispatchers.Main) {
-                            val res = AIEngine.processQuery(host, prompt)
-                            res.intentAction?.run()
+                        activeJob?.cancel()
+                        val reqId = ++activeRequestId
+                        activeJob = overlayScope.launch {
+                            val res = try {
+                                AIEngine.processQuery(host, prompt)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                null
+                            }
+                            if (!isSessionValid(reqId)) return@launch
+                            if (res != null) {
+                                res.intentAction?.run()
+                                if (!isSessionValid(reqId)) return@launch
+                            }
                             updateUI()
                         }
                     }
@@ -253,26 +300,32 @@ object AiAssistantOverlay {
 
         updateUI()
 
-        if (!initialQuery.isNullOrEmpty()) {
-            titleTv.text = "🤖 Processing \"$initialQuery\"..."
-            GlobalScope.launch(Dispatchers.Main) {
-                val res = AIEngine.processQuery(host, initialQuery)
-                res.intentAction?.run()
-                updateUI()
-            }
-        }
-
         root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        val container = FrameLayout(host).apply {
-            setBackgroundColor(Color.argb(180, 0, 0, 0))
-            addView(root, FrameLayout.LayoutParams((580 * density).toInt().coerceAtMost(host.screenW - 40), (host.screenH * 0.85f).toInt(), Gravity.CENTER))
-            setOnClickListener { dismiss() }
-        }
 
         host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         activeOverlay = container
         container.requestFocus()
         root.getChildAt(0)?.requestFocus()
+
+        if (!initialQuery.isNullOrEmpty()) {
+            titleTv.text = "🤖 Processing \"$initialQuery\"..."
+            activeJob?.cancel()
+            val reqId = ++activeRequestId
+            activeJob = overlayScope.launch {
+                val res = try {
+                    AIEngine.processQuery(host, initialQuery)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    null
+                }
+                if (!isSessionValid(reqId)) return@launch
+                if (res != null) {
+                    res.intentAction?.run()
+                    if (!isSessionValid(reqId)) return@launch
+                }
+                updateUI()
+            }
+        }
     }
 }
