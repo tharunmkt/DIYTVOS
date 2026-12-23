@@ -2139,7 +2139,11 @@ internal class SceneHome(val host: MainActivity) {
             tile.addView(iv, host.match())
         }
 
-        val focusRing = createIconFocusRingDrawable(rad, dp(2.2f).toFloat(), whiteCorners)
+        val focusRing = if (HighContrastFocus.isEnabled(host)) {
+            HighContrastFocus.createFocusRing(host, rad, Color.WHITE, 2.2f)
+        } else {
+            createIconFocusRingDrawable(rad, dp(2.2f).toFloat(), whiteCorners)
+        }
 
         tile.setOnFocusChangeListener { v, has ->
             val popup: WatchPopup? = if (isGear || isMore) null else watchPopupFor(a.pkg)

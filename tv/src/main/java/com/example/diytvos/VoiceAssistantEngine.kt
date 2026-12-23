@@ -17,8 +17,18 @@ object VoiceAssistantEngine {
     const val KEY_TTS_ENABLED = "tts_enabled"
     const val KEY_LANG = "voice_lang"
 
+    private val ttsLock = Any()
+
+    @Volatile
     private var tts: TextToSpeech? = null
+    @Volatile
     private var ttsReady = false
+    @Volatile
+    private var ttsInitializing = false
+    @Volatile
+    private var ttsGeneration = 0L
+    @Volatile
+    private var pendingSpeech: String? = null
 
     fun isVoiceEnabled(c: Context): Boolean {
         return c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
@@ -45,24 +55,109 @@ object VoiceAssistantEngine {
     }
 
     fun initTts(c: Context) {
-        if (tts != null) return
+        val myGen: Long
+        synchronized(ttsLock) {
+            if (tts != null || ttsInitializing) return
+            ttsInitializing = true
+            myGen = ++ttsGeneration
+        }
         try {
-            tts = TextToSpeech(c.applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    ttsReady = true
-                    tts?.language = Locale.US
+            val engine = TextToSpeech(c.applicationContext) { status ->
+                val queued: String?
+                val readyEngine: TextToSpeech?
+                val failedEngine: TextToSpeech?
+                synchronized(ttsLock) {
+                    if (myGen != ttsGeneration) {
+                        // Late callback after shutdown or re-init; ignore completely
+                        return@TextToSpeech
+                    }
+                    ttsInitializing = false
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
+                        readyEngine = tts
+                        queued = pendingSpeech
+                        pendingSpeech = null
+                        failedEngine = null
+                    } else {
+                        ttsReady = false
+                        pendingSpeech = null
+                        failedEngine = tts
+                        tts = null
+                        readyEngine = null
+                        queued = null
+                    }
+                }
+                if (failedEngine != null) {
+                    try { failedEngine.stop() } catch (_: Exception) {}
+                    try { failedEngine.shutdown() } catch (_: Exception) {}
+                } else if (readyEngine != null) {
+                    try { readyEngine.language = Locale.US } catch (_: Exception) {}
+                    if (!queued.isNullOrEmpty()) {
+                        try {
+                            readyEngine.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "diy_voice_id")
+                        } catch (_: Exception) {}
+                    }
                 }
             }
-        } catch (_: Exception) {}
+            val discardAfterCreate: Boolean
+            synchronized(ttsLock) {
+                if (myGen != ttsGeneration) {
+                    discardAfterCreate = true
+                } else {
+                    tts = engine
+                    discardAfterCreate = false
+                }
+            }
+            if (discardAfterCreate) {
+                try { engine.stop() } catch (_: Exception) {}
+                try { engine.shutdown() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {
+            synchronized(ttsLock) {
+                if (myGen == ttsGeneration) {
+                    ttsInitializing = false
+                    ttsReady = false
+                    pendingSpeech = null
+                    tts = null
+                }
+            }
+        }
+    }
+
+    fun shutdownTts() {
+        val engine: TextToSpeech?
+        synchronized(ttsLock) {
+            ttsGeneration++
+            pendingSpeech = null
+            ttsReady = false
+            ttsInitializing = false
+            engine = tts
+            tts = null
+        }
+        if (engine != null) {
+            try { engine.stop() } catch (_: Exception) {}
+            try { engine.shutdown() } catch (_: Exception) {}
+        }
     }
 
     fun speak(c: Context, text: String) {
         if (!isTtsEnabled(c)) return
-        initTts(c)
-        if (ttsReady && tts != null) {
+        val engine: TextToSpeech?
+        synchronized(ttsLock) {
+            if (ttsReady && tts != null) {
+                engine = tts
+            } else {
+                // Single-slot overwrite keeps pending speech strictly bounded
+                pendingSpeech = text
+                engine = null
+            }
+        }
+        if (engine != null) {
             try {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "diy_voice_id")
+                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "diy_voice_id")
             } catch (_: Exception) {}
+        } else {
+            initTts(c)
         }
     }
 

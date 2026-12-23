@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -54,13 +55,31 @@ import org.json.JSONObject
  */
 object CustomMedia {
     const val REQ_SYSTEM_FILE_PICKER = 9401
+    const val REQ_SAF_WALLPAPER = 9403
 
     private const val PREF_NAME = "custom_media"
     private const val KEY_SCENE_WALL_TS = "scene_wall_ts"
     private const val KEY_SCENE_FG_TS = "scene_fg_ts"
     private const val KEY_CLASSIC_WALL_TS = "classic_wall_ts"
+    private const val KEY_SAF_WALLPAPER_URI = "saf_wallpaper_uri"
+    private const val KEY_SAF_WALLPAPER_PERSISTABLE = "saf_wallpaper_persistable"
 
-    private val ICON_CACHE = HashMap<String, Bitmap>()
+    @Volatile
+    private var cachedSafWall: Bitmap? = null
+    @Volatile
+    private var cachedSafWallUri: String? = null
+    private var pendingSafWallpaperPick: PendingSafWallpaperPick? = null
+
+    private data class PendingSafWallpaperPick(
+        val activityRef: WeakReference<Activity>,
+        val onApplied: Runnable?
+    )
+
+    private val ICON_CACHE = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return if (value.isRecycled) 1 else value.allocationByteCount.coerceAtLeast(1)
+        }
+    }
     private val cachedSceneWalls = HashMap<Int, Bitmap>()
     private val cachedSceneWallTs = HashMap<Int, Long>()
     private val cachedSceneFgs = HashMap<Int, Bitmap>()
@@ -172,10 +191,10 @@ object CustomMedia {
         val f = iconFile(c, key, pkg)
         if (!f.exists() || f.length() == 0L) return null
         return try {
-            val b = BitmapFactory.decodeFile(f.absolutePath)
+            val b = decodeBitmapFromFile(f, 512, 512)
             if (b != null) {
                 synchronized(ICON_CACHE) {
-                    ICON_CACHE[sk] = b
+                    ICON_CACHE.put(sk, b)
                 }
             }
             b
@@ -206,7 +225,7 @@ object CustomMedia {
                 fos.flush()
             }
             synchronized(ICON_CACHE) {
-                ICON_CACHE[sk] = scaled
+                ICON_CACHE.put(sk, scaled)
             }
             true
         } catch (_: Throwable) {
@@ -2321,7 +2340,142 @@ object CustomMedia {
     }
 
     @JvmStatic
+    fun launchSafWallpaperPicker(activity: Activity?, onApplied: Runnable?) {
+        if (activity == null || activity.isFinishing) return
+        try {
+            pendingSafWallpaperPick = PendingSafWallpaperPick(WeakReference(activity), onApplied)
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf("image/jpeg", "image/png", "image/webp")
+                )
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+            activity.startActivityForResult(intent, REQ_SAF_WALLPAPER)
+        } catch (_: Throwable) {
+            pendingSafWallpaperPick = null
+            Toast.makeText(
+                activity,
+                I18n.resourceString(activity, R.string.text_no_system_file_picker_available_on_this),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    @JvmStatic
+    fun getSafWallpaperUri(c: Context?): String? {
+        if (c == null) return null
+        return prefs(c).getString(KEY_SAF_WALLPAPER_URI, null)?.takeIf { it.isNotBlank() }
+    }
+
+    @JvmStatic
+    fun hasSafWallpaper(c: Context?): Boolean = getSafWallpaperUri(c) != null
+
+    @JvmStatic
+    fun clearSafWallpaper(c: Context?) {
+        if (c == null) return
+        val oldUri = getSafWallpaperUri(c)
+        if (!oldUri.isNullOrEmpty()) {
+            try {
+                c.contentResolver.releasePersistableUriPermission(
+                    Uri.parse(oldUri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Throwable) {
+            }
+        }
+        prefs(c).edit()
+            .remove(KEY_SAF_WALLPAPER_URI)
+            .remove(KEY_SAF_WALLPAPER_PERSISTABLE)
+            .apply()
+        cachedSafWall = null
+        cachedSafWallUri = null
+    }
+
+    @JvmStatic
+    fun getSafWallpaperBitmap(c: Context?, maxW: Int, maxH: Int): Bitmap? {
+        if (c == null) return null
+        val uriStr = getSafWallpaperUri(c) ?: return null
+        val cached = cachedSafWall
+        if (cached != null && !cached.isRecycled && cachedSafWallUri == uriStr) {
+            return cached
+        }
+        return try {
+            val uri = Uri.parse(uriStr)
+            val decoded = decodeImageOrIcoFromUri(c, uri, maxW, maxH)
+            if (decoded != null) {
+                cachedSafWall = decoded
+                cachedSafWallUri = uriStr
+            }
+            decoded
+        } catch (_: SecurityException) {
+            // Permission revoked or USB disconnected; fall back cleanly to default wallpaper
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
     fun onActivityResult(reqCode: Int, resCode: Int, data: Intent?): Boolean {
+        if (reqCode == REQ_SAF_WALLPAPER) {
+            val pick = pendingSafWallpaperPick
+            pendingSafWallpaperPick = null
+            val act = pick?.activityRef?.get()
+            val uri = data?.data
+            if (pick == null || act == null || resCode != Activity.RESULT_OK || uri == null) {
+                return true
+            }
+            var persistableGranted = false
+            try {
+                act.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+                persistableGranted = true
+            } catch (_: SecurityException) {
+                // Provider does not support persistable permissions; still allow current-session display
+            } catch (_: Throwable) {
+            }
+            val appCtx = act.applicationContext
+            Thread({
+                val bmp = decodeImageOrIcoFromUri(appCtx, uri, 1280, 720)
+                act.runOnUiThread {
+                    if (act.isFinishing || act.isDestroyed) return@runOnUiThread
+                    if (bmp != null) {
+                        val uriStr = uri.toString()
+                        cachedSafWall = bmp
+                        cachedSafWallUri = uriStr
+                        prefs(appCtx).edit()
+                            .putString(KEY_SAF_WALLPAPER_URI, uriStr)
+                            .putBoolean(KEY_SAF_WALLPAPER_PERSISTABLE, persistableGranted)
+                            .apply()
+                        if (!persistableGranted) {
+                            Toast.makeText(
+                                act,
+                                "Wallpaper applied for this session (provider does not allow persistent access).",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            Toast.makeText(act, "Wallpaper updated", Toast.LENGTH_SHORT).show()
+                        }
+                        pick.onApplied?.run()
+                    } else {
+                        Toast.makeText(
+                            act,
+                            I18n.resourceString(act, R.string.text_could_not_load_selected_image),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }, "decode-saf-wallpaper").start()
+            return true
+        }
         if (reqCode != REQ_SYSTEM_FILE_PICKER) return false
         val pick = pendingSystemPick
         pendingSystemPick = null
@@ -3094,7 +3248,7 @@ object CustomMedia {
     /** Drops cached static bitmap references on memory trim so GC can reclaim them when backgrounded. */
     @JvmStatic
     fun clearTransientCaches() {
-        synchronized(ICON_CACHE) { ICON_CACHE.clear() }
+        synchronized(ICON_CACHE) { ICON_CACHE.evictAll() }
         synchronized(cachedSceneWalls) {
             cachedSceneWalls.clear()
             cachedSceneWallTs.clear()
@@ -3111,6 +3265,8 @@ object CustomMedia {
         cachedClassicWallTs = -1L
         cachedLockWall = null
         cachedLockWallTs = -1L
+        cachedSafWall = null
+        cachedSafWallUri = null
         synchronized(redditBmpMap) { redditBmpMap.clear() }
         synchronized(folderCurrentBmpMap) { folderCurrentBmpMap.clear() }
     }

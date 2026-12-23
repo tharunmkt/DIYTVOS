@@ -108,35 +108,75 @@ object SystemIntelligenceEngine {
         )
     }
 
+    private const val INSPECTION_CACHE_TTL_MS = 10_000L
+
+    private data class TimedCache<T>(val value: T, val timestampMs: Long)
+
+    @Volatile
+    private var storageCache: TimedCache<StorageInfo>? = null
+
+    @Volatile
+    private var networkCache: TimedCache<NetworkStatus>? = null
+
+    fun invalidateCache() {
+        storageCache = null
+        networkCache = null
+    }
+
     fun getStorageInfo(): StorageInfo {
-        val path = Environment.getDataDirectory()
-        val stat = StatFs(path.path)
+        val now = SystemClock.elapsedRealtime()
+        val cached = storageCache
+        if (cached != null && now - cached.timestampMs in 0L until INSPECTION_CACHE_TTL_MS) {
+            return cached.value
+        }
 
-        val blockSize = stat.blockSizeLong
-        val totalBlocks = stat.blockCountLong
-        val availBlocks = stat.availableBlocksLong
+        val info = try {
+            val path = Environment.getDataDirectory()
+            val stat = StatFs(path.path)
 
-        val totalBytes = totalBlocks * blockSize
-        val availBytes = availBlocks * blockSize
-        val usedBytes = (totalBytes - availBytes).coerceAtLeast(0L)
+            val blockSize = stat.blockSizeLong
+            val totalBlocks = stat.blockCountLong
+            val availBlocks = stat.availableBlocksLong
 
-        val gbDiv = 1024.0 * 1024.0 * 1024.0
-        val totalGb = String.format(Locale.US, "%.1f", totalBytes / gbDiv).toDoubleOrNull() ?: 0.0
-        val availGb = String.format(Locale.US, "%.1f", availBytes / gbDiv).toDoubleOrNull() ?: 0.0
-        val usedGb = String.format(Locale.US, "%.1f", usedBytes / gbDiv).toDoubleOrNull() ?: 0.0
+            val totalBytes = totalBlocks * blockSize
+            val availBytes = availBlocks * blockSize
+            val usedBytes = (totalBytes - availBytes).coerceAtLeast(0L)
 
-        val usedPct = if (totalBytes > 0) ((usedBytes * 100L) / totalBytes).toInt() else 0
+            val gbDiv = 1024.0 * 1024.0 * 1024.0
+            val totalGb = String.format(Locale.US, "%.1f", totalBytes / gbDiv).toDoubleOrNull() ?: 0.0
+            val availGb = String.format(Locale.US, "%.1f", availBytes / gbDiv).toDoubleOrNull() ?: 0.0
+            val usedGb = String.format(Locale.US, "%.1f", usedBytes / gbDiv).toDoubleOrNull() ?: 0.0
 
-        return StorageInfo(
-            totalStorageGb = totalGb,
-            availStorageGb = availGb,
-            usedStorageGb = usedGb,
-            usedPercent = usedPct,
-            isLowStorage = usedPct > 88 || availGb < 1.0
-        )
+            val usedPct = if (totalBytes > 0) ((usedBytes * 100L) / totalBytes).toInt() else 0
+
+            StorageInfo(
+                totalStorageGb = totalGb,
+                availStorageGb = availGb,
+                usedStorageGb = usedGb,
+                usedPercent = usedPct,
+                isLowStorage = usedPct > 88 || availGb < 1.0
+            )
+        } catch (_: Exception) {
+            StorageInfo(
+                totalStorageGb = 0.0,
+                availStorageGb = 0.0,
+                usedStorageGb = 0.0,
+                usedPercent = 0,
+                isLowStorage = false
+            )
+        }
+
+        storageCache = TimedCache(info, now)
+        return info
     }
 
     fun getNetworkStatus(c: Context): NetworkStatus {
+        val now = SystemClock.elapsedRealtime()
+        val cached = networkCache
+        if (cached != null && now - cached.timestampMs in 0L until INSPECTION_CACHE_TTL_MS) {
+            return cached.value
+        }
+
         val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         var connType = "Disconnected"
         var isConn = false
@@ -184,12 +224,14 @@ object SystemIntelligenceEngine {
             }
         } catch (_: Exception) {}
 
-        return NetworkStatus(
+        val status = NetworkStatus(
             connectionType = connType,
             isConnected = isConn,
             ipAddress = ip,
             hasInternetAccess = isConn
         )
+        networkCache = TimedCache(status, now)
+        return status
     }
 
     fun getRecommendations(c: Context, host: MainActivity): List<Recommendation> {

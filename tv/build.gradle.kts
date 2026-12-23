@@ -80,8 +80,8 @@ android {
         applicationId = "com.example.diytvos"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.1.0"
 
         buildConfigField(
             "String",

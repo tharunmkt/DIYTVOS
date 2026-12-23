@@ -101,11 +101,13 @@ internal object ControlPanelOverlay {
     private var overlayWindowManager: WindowManager? = null
 
     @JvmStatic
-    fun isShowing(): Boolean = inputsOverlay != null
+    fun isShowing(): Boolean = inputsOverlay != null || presentationSettingsOverlay != null || personalizationOverlay != null
 
     @JvmStatic
     fun dismiss() {
         dismissInputsOverlay()
+        dismissPresentationSettingsDialog()
+        dismissPersonalizationHub()
     }
 
     @JvmStatic
@@ -887,8 +889,8 @@ internal object ControlPanelOverlay {
 
         host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         personalizationOverlay = container
-        container.requestFocus()
-        root.getChildAt(0)?.requestFocus()
+        val firstTarget = findFirstFocusable(content) ?: container
+        firstTarget.requestFocus()
     }
 
     private fun showHomeScreenSettingsDialog(host: MainActivity) {
@@ -955,6 +957,7 @@ internal object ControlPanelOverlay {
         showSubSettingsDialog(host, "Dock Configuration") { content, populate ->
             val p = host.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
             val dockRows = p.getInt("dock_rows", 1)
+            val pinnedPkgs = PinnedAppsManager.getPinnedPackages(host)
             val actions = listOf(
                 Pair("Dock Rows: $dockRows (Click to toggle 1, 2, 3)", Runnable {
                     val nextRows = if (dockRows >= 3) 1 else dockRows + 1
@@ -962,6 +965,7 @@ internal object ControlPanelOverlay {
                     host.reload(null)
                     populate.run()
                 }),
+                Pair("Pinned Quick Bar: ${pinnedPkgs.size}/${PinnedAppsManager.MAX_PINNED} apps (Long-press any app to pin/unpin)", null),
                 Pair("Reload Launcher Layout", Runnable {
                     host.reload(null)
                     host.toast("Dock layout updated")
@@ -975,20 +979,43 @@ internal object ControlPanelOverlay {
 
     private fun showWallpaperSettingsDialog(host: MainActivity) {
         showSubSettingsDialog(host, "Wallpaper Manager") { content, populate ->
+            val safActive = CustomMedia.hasSafWallpaper(host)
             val customActive = CustomMedia.hasCustomSceneWallpaper(host)
-            val actions = listOf(
-                Pair("Custom Wallpaper Status: ${if (customActive) "Active" else "Default / Reddit"}", null),
-                Pair("Switch to Next Reddit Wallpaper", Runnable {
-                    CustomMedia.skipToNextRedditWallpaperOnCurrentLook(host) {
-                        host.toast("Reddit wallpaper updated")
-                        populate.run()
+            val statusText = when {
+                safActive -> "USB / Local Document (SAF)"
+                customActive -> "Custom Wallpaper Active"
+                else -> "Default / Reddit"
+            }
+            val actions = ArrayList<Pair<String, Runnable?>>()
+            actions.add(Pair("Wallpaper Status: $statusText", null))
+            actions.add(Pair("Select Wallpaper from USB / Local Storage", Runnable {
+                CustomMedia.launchSafWallpaperPicker(host) {
+                    if (!Scenes.isScenesLook(host)) {
+                        host.setWallpaper(host.wallStyle)
+                    } else {
+                        host.reload(null)
                     }
-                }),
-                Pair("Open Wallpaper Settings", Runnable {
-                    dismissPersonalizationHub()
-                    host.startActivity(Intent(host, SettingsActivity::class.java))
-                })
-            )
+                    populate.run()
+                }
+            }))
+            if (safActive || customActive) {
+                actions.add(Pair("Restore Default Wallpaper", Runnable {
+                    if (safActive) CustomMedia.clearSafWallpaper(host)
+                    host.setWallpaper(host.wallStyle)
+                    host.toast("Default wallpaper restored")
+                    populate.run()
+                }))
+            }
+            actions.add(Pair("Switch to Next Reddit Wallpaper", Runnable {
+                CustomMedia.skipToNextRedditWallpaperOnCurrentLook(host) {
+                    host.toast("Reddit wallpaper updated")
+                    populate.run()
+                }
+            }))
+            actions.add(Pair("Open Wallpaper Settings", Runnable {
+                dismissPersonalizationHub()
+                host.startActivity(Intent(host, SettingsActivity::class.java))
+            }))
             for ((label, action) in actions) {
                 addActionPill(host, content, label, action)
             }
@@ -1352,11 +1379,18 @@ internal object ControlPanelOverlay {
 
     private fun showAccessibilityDialog(host: MainActivity) {
         showSubSettingsDialog(host, "Accessibility & Usability") { content, populate ->
+            val highContrastFocus = HighContrastFocus.isEnabled(host)
             val highContrast = AdaptiveLayoutEngine.isHighContrast(host)
             val reducedMotion = AdaptiveLayoutEngine.isReducedMotion(host)
             val scaleFactor = AdaptiveLayoutEngine.getTextScaleFactor(host)
 
             val options = listOf(
+                Pair("High-Contrast D-pad Focus Mode: ${if (highContrastFocus) "ON" else "OFF"}\nStrong yellow focus border for easier visibility", Runnable {
+                    HighContrastFocus.setEnabled(host, !highContrastFocus)
+                    host.toast("High-Contrast Focus: ${if (!highContrastFocus) "ON" else "OFF"}")
+                    host.reload(null)
+                    populate.run()
+                }),
                 Pair("High Contrast Theme: ${if (highContrast) "ON" else "OFF"}", Runnable {
                     AdaptiveLayoutEngine.setHighContrast(host, !highContrast)
                     host.toast("High Contrast: ${if (!highContrast) "ON" else "OFF"}")
@@ -2319,6 +2353,20 @@ internal object ControlPanelOverlay {
         }
     }
 
+    private fun findFirstFocusable(view: View): View? {
+        if (view.isFocusable && view.visibility == View.VISIBLE && view.isEnabled) {
+            return view
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                val focusable = findFirstFocusable(child)
+                if (focusable != null) return focusable
+            }
+        }
+        return null
+    }
+
     private fun showSubSettingsDialog(host: MainActivity, subTitle: String, builder: (LinearLayout, Runnable) -> Unit) {
         dismissPersonalizationHub()
 
@@ -2381,8 +2429,8 @@ internal object ControlPanelOverlay {
 
         host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         personalizationOverlay = container
-        container.requestFocus()
-        root.getChildAt(0)?.requestFocus()
+        val firstTarget = findFirstFocusable(content) ?: container
+        firstTarget.requestFocus()
     }
 
     private fun addActionPill(host: MainActivity, parent: LinearLayout, label: String, action: Runnable?) {
@@ -2407,9 +2455,37 @@ internal object ControlPanelOverlay {
                     val bg = v.background as? GradientDrawable
                     if (bg != null) {
                         if (hasFocus) {
+                            val hc = HighContrastFocus.isEnabled(host)
                             bg.setColor(Color.argb(210, 37, 99, 235))
-                            bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
+                            bg.setStroke(
+                                ((if (hc) HighContrastFocus.FOCUS_BORDER_DP else 2f) * unit).toInt(),
+                                if (hc) HighContrastFocus.FOCUS_BORDER_COLOR else Color.argb(255, 147, 197, 253)
+                            )
                             v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(150).start()
+                            v.post {
+                                var curr: View? = v
+                                var parentSv: ScrollView? = null
+                                while (curr != null && curr !is FrameLayout) {
+                                    if (curr is ScrollView) {
+                                        parentSv = curr
+                                        break
+                                    }
+                                    curr = curr.parent as? View
+                                }
+                                parentSv?.let { sv ->
+                                    val top = v.top
+                                    val bottom = v.bottom
+                                    val scrollY = sv.scrollY
+                                    val height = sv.height
+                                    if (height > 0) {
+                                        if (top < scrollY + 20) {
+                                            sv.smoothScrollTo(0, (top - 20).coerceAtLeast(0))
+                                        } else if (bottom > scrollY + height - 20) {
+                                            sv.smoothScrollTo(0, bottom - height + 20)
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             bg.setColor(Color.argb(45, 255, 255, 255))
                             bg.setStroke(0, Color.TRANSPARENT)
