@@ -696,11 +696,10 @@ class DialogManager(private val activity: MainActivity) {
         dropPicker()
         activity.stopSway(null)
         popoverReturn = if (Scenes.isScenesLook(activity)) activity.sceneHome?.searchBtn ?: activity.searchButton else activity.searchButton
-        val sp = SearchPanel(activity)
-        search = sp
-        pickerLayer = sp.layer
+        search = null
+        pickerLayer = null
         pickerCells = emptyList()
-        sp.show(query) { hideUnderOverlay(sp.layer) }
+        activity.showComposeHome("APPS", query)
     }
 
     fun keyboardSearch(ev: KeyEvent): Boolean {
@@ -732,8 +731,6 @@ class DialogManager(private val activity: MainActivity) {
             if (!backFired && !hasBackStack && SystemClock.uptimeMillis() - backDownAt >= 650L) {
                 backFired = true
                 showSearch(null)
-                search?.mic?.requestFocus()
-                search?.listen()
             }
             return true
         }

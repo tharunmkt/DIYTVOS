@@ -281,6 +281,8 @@ class MainActivity : Activity() {
     internal var composeCatalogView: ComposeView? = null
     internal var composeAmbientActive: Boolean = false
     internal var composeCatalogActive: Boolean = false
+    private val composeAppSearchQuery = mutableStateOf("")
+    private var composeActiveTab = mutableStateOf("HOME")
 
     internal val shelfUpdate: Runnable = Runnable {
         if (focusedIndex >= 0 && focusedIndex < shown.size) {
@@ -1268,17 +1270,28 @@ class MainActivity : Activity() {
     }
 
     /** Hosts MainActivity.kt's DIYTVOSHome composable (categories, search/filter, visibility toggles) inside ComposeView. */
-    fun showComposeHome(initialTab: String?) {
+    @JvmOverloads
+    fun showComposeHome(initialTab: String?, initialSearchQuery: String? = null) {
         if (!::root.isInitialized) return
+        val startTab = if (!initialTab.isNullOrEmpty()) initialTab.uppercase(Locale.ROOT) else "HOME"
+        val incomingQuery = initialSearchQuery.orEmpty()
+        composeAppSearchQuery.value = incomingQuery
+        composeActiveTab.value = startTab
+        if (composeCatalogActive && composeCatalogView != null) {
+            // Already open: update query/tab state in place without creating duplicate ComposeViews
+            composeCatalogView?.requestFocus()
+            return
+        }
         dropPicker()
         closeMenu()
         stopSway(null)
         hideComposeHome()
-        val startTab = if (!initialTab.isNullOrEmpty()) initialTab.uppercase(Locale.ROOT) else "HOME"
+        composeAppSearchQuery.value = incomingQuery
+        composeActiveTab.value = startTab
         val cv = ComposeView(this)
         cv.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
         cv.setContent {
-            DIYTVOSHomeContent(startTab) { hideComposeHome() }
+            DIYTVOSHomeContent(composeActiveTab.value) { hideComposeHome() }
         }
         composeCatalogView = cv
         composeCatalogActive = true
@@ -1289,6 +1302,7 @@ class MainActivity : Activity() {
 
     fun hideComposeHome() {
         composeCatalogActive = false
+        composeAppSearchQuery.value = ""
         val old = composeCatalogView
         if (old != null) {
             composeCatalogView = null
@@ -1374,10 +1388,10 @@ class MainActivity : Activity() {
         val ctx = LocalContext.current
         val snapshot = remember { ArrayList(all.values) }
         var hiddenSet by remember { mutableStateOf(getComposeHiddenApps()) }
-        var appSearchQuery by remember { mutableStateOf("") }
+        var appSearchQuery by composeAppSearchQuery
         var selectedAppCategory by remember { mutableStateOf("ALL") }
-        var selectedTab by remember { mutableStateOf(startTab) }
-        var focusedNavItem by remember { mutableStateOf(startTab) }
+        var selectedTab by remember(startTab) { mutableStateOf(startTab) }
+        var focusedNavItem by remember(startTab) { mutableStateOf(startTab) }
 
         val visibleEntries = snapshot.filter { e ->
             val p = e.pkg
@@ -4527,35 +4541,48 @@ class MainActivity : Activity() {
         resetIdle()
         if (!replayingBack) navSound(this, ev)
 
-        if (ev.keyCode == KeyEvent.KEYCODE_BACK && ev.action == KeyEvent.ACTION_UP) {
-            if (VoiceAssistantOverlay.isShowing()) {
-                VoiceAssistantOverlay.dismiss()
-                dialogManager.restoreFocusSafe(null)
+        val anyOverlayActive = VoiceAssistantOverlay.isShowing() ||
+                AiAssistantOverlay.isShowing() ||
+                ControlPanelOverlay.isShowing()
+
+        if (ev.keyCode == KeyEvent.KEYCODE_BACK && anyOverlayActive) {
+            if (ev.action == KeyEvent.ACTION_DOWN) {
+                // Consume ACTION_DOWN while an overlay is open so holdBackSearch cannot fire underneath it
+                backDownAt = 0L
+                backFired = false
                 return true
             }
-            if (AiAssistantOverlay.isShowing()) {
-                AiAssistantOverlay.dismiss()
-                dialogManager.restoreFocusSafe(null)
-                return true
+            if (ev.action == KeyEvent.ACTION_UP) {
+                if (VoiceAssistantOverlay.isShowing()) {
+                    VoiceAssistantOverlay.dismiss()
+                    dialogManager.restoreFocusSafe(null)
+                    return true
+                }
+                if (AiAssistantOverlay.isShowing()) {
+                    AiAssistantOverlay.dismiss()
+                    dialogManager.restoreFocusSafe(null)
+                    return true
+                }
+                if (ControlPanelOverlay.isShowing()) {
+                    ControlPanelOverlay.dismissTopmost()
+                    if (!ControlPanelOverlay.isShowing()) {
+                        dialogManager.restoreFocusSafe(null)
+                    }
+                    return true
+                }
             }
-            if (ControlPanelOverlay.isShowing()) {
-                ControlPanelOverlay.dismiss()
-                dialogManager.restoreFocusSafe(null)
-                return true
-            }
+            return true
         }
 
         val sp = search
         if (sp != null && pickerLayer === sp.layer && menuLayer == null) {
             return sp.dispatch(ev) || super.dispatchKeyEvent(ev)
         }
-        if (pickerLayer == null && menuLayer == null && moveIndex < 0 && keyboardSearch(ev)) return true
-        if (pickerLayer == null && menuLayer == null && moveIndex < 0 && holdBackSearch(ev)) return true
-        if (ev.keyCode == KeyEvent.KEYCODE_SEARCH && pickerLayer == null && menuLayer == null && moveIndex < 0) {
+        if (!anyOverlayActive && pickerLayer == null && menuLayer == null && moveIndex < 0 && keyboardSearch(ev)) return true
+        if (!anyOverlayActive && pickerLayer == null && menuLayer == null && moveIndex < 0 && holdBackSearch(ev)) return true
+        if (ev.keyCode == KeyEvent.KEYCODE_SEARCH && !anyOverlayActive && pickerLayer == null && menuLayer == null && moveIndex < 0) {
             if (ev.action == KeyEvent.ACTION_UP) {
                 showSearch(null)
-                search?.mic?.requestFocus()
-                search?.listen()
             }
             return true
         }

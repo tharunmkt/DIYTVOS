@@ -131,6 +131,38 @@ internal object ControlPanelOverlay {
         dismissPersonalizationHub()
     }
 
+    /**
+     * Dismisses only the topmost active internal Control Panel layer using actual ViewGroup Z-order
+     * (tie-break fallback: inputsOverlay -> presentationSettingsOverlay -> personalizationOverlay).
+     * Restores focus to the remaining underlying layer if one is still visible.
+     */
+    @JvmStatic
+    fun dismissTopmost(): Boolean {
+        val candidates = ArrayList<Pair<Int, () -> Unit>>(3)
+        inputsOverlay?.let { v ->
+            val z = (v.parent as? ViewGroup)?.indexOfChild(v) ?: -1
+            candidates.add(z to { dismissInputsOverlay() })
+        }
+        presentationSettingsOverlay?.let { v ->
+            val z = (v.parent as? ViewGroup)?.indexOfChild(v) ?: -1
+            candidates.add(z to { dismissPresentationSettingsDialog() })
+        }
+        personalizationOverlay?.let { v ->
+            val z = (v.parent as? ViewGroup)?.indexOfChild(v) ?: -1
+            candidates.add(z to { dismissPersonalizationHub() })
+        }
+        if (candidates.isEmpty()) return false
+        val topmost = candidates.maxByOrNull { it.first } ?: return false
+        topmost.second.invoke()
+
+        val remaining = listOfNotNull(inputsOverlay, presentationSettingsOverlay, personalizationOverlay)
+            .maxByOrNull { (it.parent as? ViewGroup)?.indexOfChild(it) ?: -1 }
+        if (remaining != null) {
+            (findFirstFocusable(remaining) ?: remaining).requestFocus()
+        }
+        return true
+    }
+
     @JvmStatic
     fun dismissInputsOverlay() {
         val view = inputsOverlay ?: return
