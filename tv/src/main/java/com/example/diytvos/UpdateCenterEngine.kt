@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +31,13 @@ object UpdateCenterEngine {
     const val KEY_CACHED_RELEASE = "cached_release_json"
 
     const val MAX_APK_SIZE_BYTES = 50 * 1024 * 1024L // 50 MB
+    const val DISK_SPACE_OVERHEAD_BYTES = 8 * 1024 * 1024L // 8 MB safety overhead
     const val MAX_API_RESPONSE_BYTES = 5 * 1024 * 1024L // 5 MB
     const val PINNED_TRUSTED_CERT_SHA256 = "0a3a1dd6ff5cba2cfdf7d1a85b9c0c1c4b7a8e0a882c07c0a381a24968ea4d30"
+
+    @Volatile
+    var lastDownloadFailureReason: String? = null
+        private set
 
     private val EXACT_APPROVED_HOSTS = setOf(
         "github.com",
@@ -273,6 +279,7 @@ object UpdateCenterEngine {
     }
 
     suspend fun downloadApk(c: Context, apkUrl: String, onProgress: (Int) -> Unit): File? = withContext(Dispatchers.IO) {
+        lastDownloadFailureReason = null
         var currentUrl = apkUrl
         val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(c.filesDir, "downloads")
         if (!dir.exists()) dir.mkdirs()
@@ -288,6 +295,7 @@ object UpdateCenterEngine {
             val recovered = try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) { false }
             if (!recovered && !finalFile.exists()) {
                 // Pre-download recovery failed and finalFile is missing; abort download to preserve oldBackupFile
+                lastDownloadFailureReason = "Could not recover previous update backup"
                 return@withContext null
             }
         }
@@ -300,6 +308,7 @@ object UpdateCenterEngine {
                 val parsedUrl = URL(currentUrl)
                 if (!isSafeUrl(parsedUrl)) {
                     if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                    lastDownloadFailureReason = "Untrusted or unsafe download URL"
                     return@withContext null
                 }
 
@@ -318,6 +327,7 @@ object UpdateCenterEngine {
                         val loc = conn.getHeaderField("Location")
                         if (loc.isNullOrEmpty()) {
                             if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                            lastDownloadFailureReason = "Invalid redirect response"
                             return@withContext null
                         }
                         currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) loc else URL(parsedUrl, loc).toString()
@@ -327,12 +337,22 @@ object UpdateCenterEngine {
 
                     if (code !in 200..299) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        lastDownloadFailureReason = "Download failed (HTTP $code)"
                         return@withContext null
                     }
 
                     val totalBytes = conn.contentLengthLong
                     if (totalBytes > MAX_APK_SIZE_BYTES) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        lastDownloadFailureReason = "Update package exceeds maximum allowed size"
+                        return@withContext null
+                    }
+
+                    // Disk-space preflight check before writing the downloaded APK
+                    val requiredBytes = (if (totalBytes > 0L) totalBytes else MAX_APK_SIZE_BYTES) + DISK_SPACE_OVERHEAD_BYTES
+                    if (!hasEnoughDiskSpace(dir, requiredBytes)) {
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        lastDownloadFailureReason = "Insufficient storage space for update download"
                         return@withContext null
                     }
 
@@ -342,6 +362,7 @@ object UpdateCenterEngine {
                     val buffer = ByteArray(8192)
                     var bytesRead: Int
                     var totalRead = 0L
+                    var lastPct = -1
 
                     try {
                         while (inStream.read(buffer).also { bytesRead = it } != -1) {
@@ -354,8 +375,11 @@ object UpdateCenterEngine {
 
                             if (totalBytes > 0) {
                                 val pct = ((totalRead * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                withContext(Dispatchers.Main) {
-                                    onProgress(pct)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(pct)
+                                    }
                                 }
                             }
                         }
@@ -519,6 +543,16 @@ object UpdateCenterEngine {
             "Opening package installer..."
         } catch (e: Exception) {
             "Installation launch error: ${e.localizedMessage}"
+        }
+    }
+
+    private fun hasEnoughDiskSpace(dir: File, requiredBytes: Long): Boolean {
+        return try {
+            val stat = StatFs(dir.path)
+            stat.availableBytes >= requiredBytes
+        } catch (_: Exception) {
+            // If StatFs fails unexpectedly, do not silently block legitimate updates
+            true
         }
     }
 

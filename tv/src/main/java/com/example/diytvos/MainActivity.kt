@@ -321,12 +321,23 @@ class MainActivity : Activity() {
     internal var classicCwLoadGen: Int = 0
     internal var pendingClassicCwFocusSlot: Int = -1
 
-    internal var search: SearchPanel? = null
+    internal val dialogManager: com.example.diytvos.dialogs.DialogManager by lazy {
+        com.example.diytvos.dialogs.DialogManager(this)
+    }
+
+    internal var search: SearchPanel?
+        get() = dialogManager.search
+        set(v) { dialogManager.search = v }
+
     internal var netCallback: ConnectivityManager.NetworkCallback? = null
     internal lateinit var weatherCard: WeatherView
     internal lateinit var weatherGlass: LiquidGlass
     internal var avatarSize: Int = 0
-    internal var pickerLayer: FrameLayout? = null
+
+    internal var pickerLayer: FrameLayout?
+        get() = dialogManager.pickerLayer
+        set(v) { dialogManager.pickerLayer = v }
+
     internal var wakeReceiver: BroadcastReceiver? = null
 
     internal var shelfMode: String? = null
@@ -349,14 +360,34 @@ class MainActivity : Activity() {
     private var netState: Int = -1
     private var netBars: Int = -1
     private var netEthernet: Boolean = false
-    internal var weatherOpen: Boolean = false
-    internal var pickerCells: List<View>? = null
-    internal var popoverReturn: View? = null
-    internal var hiddenUnderOverlay: MutableList<View>? = null
 
-    private var backDownAt: Long = 0L
-    private var backFired: Boolean = false
-    private var replayingBack: Boolean = false
+    internal var weatherOpen: Boolean
+        get() = dialogManager.weatherOpen
+        set(v) { dialogManager.weatherOpen = v }
+
+    internal var pickerCells: List<View>?
+        get() = dialogManager.pickerCells
+        set(v) { dialogManager.pickerCells = v }
+
+    internal var popoverReturn: View?
+        get() = dialogManager.popoverReturn
+        set(v) { dialogManager.popoverReturn = v }
+
+    internal var hiddenUnderOverlay: MutableList<View>?
+        get() = dialogManager.hiddenUnderOverlay
+        set(v) { dialogManager.hiddenUnderOverlay = v }
+
+    internal var backDownAt: Long
+        get() = dialogManager.backDownAt
+        set(v) { dialogManager.backDownAt = v }
+
+    internal var backFired: Boolean
+        get() = dialogManager.backFired
+        set(v) { dialogManager.backFired = v }
+
+    internal var replayingBack: Boolean
+        get() = dialogManager.replayingBack
+        set(v) { dialogManager.replayingBack = v }
 
     internal var idle: Boolean = false
     internal var swallowUp: Boolean = false
@@ -366,7 +397,10 @@ class MainActivity : Activity() {
     internal var ambientShowcase: Boolean = false
     internal var ambientEnterTime: Long = 0L
     internal val ambientDownKeys: MutableSet<Int> = HashSet()
-    internal var menuLayer: FrameLayout? = null
+
+    internal var menuLayer: FrameLayout?
+        get() = dialogManager.menuLayer
+        set(v) { dialogManager.menuLayer = v }
 
     internal val weatherTick: Runnable = object : Runnable {
         override fun run() {
@@ -763,10 +797,19 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (CustomMedia.onActivityResult(requestCode, resultCode, data)) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         if (activeInstance === this) activeInstance = null
         try { VoiceAssistantOverlay.dismiss() } catch (_: Exception) {}
+        try { VoiceAssistantEngine.shutdownTts() } catch (_: Exception) {}
+        try { SmartHomeEngine.cancelDiscovery() } catch (_: Exception) {}
         try { AiAssistantOverlay.dismiss() } catch (_: Exception) {}
         pkgReceiver?.let { unregisterReceiver(it) }
         netCallback?.let { cb ->
@@ -1482,7 +1525,12 @@ class MainActivity : Activity() {
                             },
                             modifier = Modifier
                                 .onFocusChanged { f -> filterFocused = f.isFocused }
-                                .scale(if (filterFocused) 1.06f else 1f),
+                                .scale(if (filterFocused) 1.06f else 1f)
+                                .then(
+                                    with(HighContrastFocus) {
+                                        Modifier.highContrastFocusBorder(this@MainActivity, filterFocused, 20.dp)
+                                    }
+                                ),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (filterFocused) {
                                     androidx.compose.ui.graphics.Color(0xFF2563EB)
@@ -1515,6 +1563,11 @@ class MainActivity : Activity() {
                                     if (rowFocused) androidx.compose.ui.graphics.Color(0xFF142B4D)
                                     else androidx.compose.ui.graphics.Color.Transparent,
                                     RoundedCornerShape(12.dp)
+                                )
+                                .then(
+                                    with(HighContrastFocus) {
+                                        Modifier.highContrastFocusBorder(this@MainActivity, rowFocused, 12.dp)
+                                    }
                                 )
                                 .clickable {
                                     val next = hiddenSet.toMutableSet()
@@ -2004,6 +2057,23 @@ class MainActivity : Activity() {
         content.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         while (content.childCount > 1) content.removeViewAt(1)
         tiles.clear()
+
+        if (!folderMode) {
+            val allLoaded = ArrayList<AppEntry>(apps.size + otherApps.size)
+            allLoaded.addAll(apps)
+            allLoaded.addAll(otherApps)
+            val pinnedEntries = PinnedAppsManager.resolveEntries(this, allLoaded)
+            if (pinnedEntries.isNotEmpty()) {
+                val pinnedBar = buildPinnedAppsBar(pinnedEntries, dockPadH)
+                val plp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                plp.gravity = Gravity.CENTER_HORIZONTAL
+                plp.bottomMargin = dp(14)
+                content.addView(pinnedBar, plp)
+            }
+        }
+
         var row: LinearLayout? = null
         val rowInnerW = COLS * tileW + (COLS - 1) * gap
         for (i in shown.indices) {
@@ -2040,6 +2110,133 @@ class MainActivity : Activity() {
             row?.addView(makeCell(shown[i], i, inDockRow, tileW, tileH, radius.toFloat(), labelH), lp)
         }
         content.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
+
+    private fun buildPinnedAppsBar(
+        pinnedEntries: List<AppEntry>,
+        padH: Int
+    ): LinearLayout {
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.clipChildren = false
+        bar.clipToPadding = false
+        bar.setPadding(padH, dp(10), padH, dp(10))
+        val barBg = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(0x33000000)
+            setStroke(dp(1), 0x26FFFFFF)
+        }
+        bar.background = barBg
+
+        val header = text(12f, Ui.font(this, "semibold"), 0.8f)
+        header.text = "PINNED"
+        val hlp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        hlp.rightMargin = dp(12)
+        bar.addView(header, hlp)
+
+        val pW = (tileW * 0.56f).toInt().coerceAtLeast(dp(84))
+        val pH = (tileH * 0.56f).toInt().coerceAtLeast(dp(48))
+        val pRadius = dp(10).toFloat()
+        val pGap = dp(10)
+
+        for ((idx, entry) in pinnedEntries.withIndex()) {
+            val cell = LinearLayout(this)
+            cell.orientation = LinearLayout.VERTICAL
+            cell.gravity = Gravity.CENTER_HORIZONTAL
+            cell.clipChildren = false
+
+            val tile = FrameLayout(this)
+            tile.isFocusable = true
+            tile.isClickable = true
+            tile.isLongClickable = true
+            val bg = GradientDrawable()
+            bg.cornerRadius = pRadius
+            bg.setColor(if (entry.banner != null) 0xFF1C1C1E.toInt() else entry.color)
+            tile.background = bg
+            tile.outlineProvider = roundedOutline(floatArrayOf(pRadius))
+            tile.clipToOutline = true
+
+            val iv = ImageView(this)
+            if (entry.banner != null) {
+                iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                iv.setImageDrawable(entry.banner)
+                tile.addView(iv, match())
+            } else {
+                iv.scaleType = ImageView.ScaleType.FIT_CENTER
+                iv.setImageDrawable(entry.icon)
+                val s = pH * 60 / 100
+                tile.addView(iv, FrameLayout.LayoutParams(s, s, Gravity.CENTER))
+            }
+
+            val label = text(11f, Ui.font(this, "medium"), 0.9f)
+            label.text = entry.label
+            label.isSingleLine = true
+            label.ellipsize = TextUtils.TruncateAt.END
+            label.gravity = Gravity.CENTER
+
+            tile.setOnFocusChangeListener { v, has ->
+                cell.translationZ = if (has) dp(8).toFloat() else 0f
+                val targetScale = if (has) 1.08f else 1f
+                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(if (has) 160 else 120)
+                    .setInterpolator(if (has) LIFT else EASE).start()
+                HighContrastFocus.applyViewForeground(v, pRadius, has)
+                label.alpha = if (has) 1f else 0.78f
+            }
+
+            tile.setOnClickListener { v ->
+                if (moveIndex >= 0 || launchOverlay != null) return@setOnClickListener
+                launchAnimated(v, entry)
+            }
+
+            tile.setOnLongClickListener {
+                val labels = ArrayList<String>()
+                val actions = ArrayList<Runnable>()
+                labels.add(I18n.resourceString(this, R.string.text_open_4f0000))
+                actions.add(Runnable { launchAnimated(tile, entry) })
+                if (idx > 0) {
+                    labels.add("Move Left")
+                    actions.add(Runnable {
+                        PinnedAppsManager.move(this, entry.pkg, -1)
+                        reload(entry.key)
+                    })
+                }
+                if (idx < pinnedEntries.lastIndex) {
+                    labels.add("Move Right")
+                    actions.add(Runnable {
+                        PinnedAppsManager.move(this, entry.pkg, 1)
+                        reload(entry.key)
+                    })
+                }
+                labels.add("Unpin from Quick Bar")
+                actions.add(Runnable {
+                    val neighborKey = when {
+                        idx + 1 < pinnedEntries.size -> pinnedEntries[idx + 1].key
+                        idx - 1 >= 0 -> pinnedEntries[idx - 1].key
+                        shown.isNotEmpty() -> shown[0].key
+                        else -> null
+                    }
+                    PinnedAppsManager.unpin(this, entry.pkg)
+                    toast("Unpinned ${entry.label ?: entry.pkg}")
+                    reload(neighborKey)
+                })
+                dialogManager.showMenu(tile, entry.label ?: "", labels, actions, labels.lastIndex)
+                true
+            }
+
+            cell.addView(tile, LinearLayout.LayoutParams(pW, pH))
+            val labelLp = LinearLayout.LayoutParams(pW, dp(18))
+            labelLp.topMargin = dp(4)
+            cell.addView(label, labelLp)
+
+            val clp = LinearLayout.LayoutParams(pW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            if (idx > 0) clp.leftMargin = pGap
+            bar.addView(cell, clp)
+        }
+        return bar
     }
 
     internal fun makeCell(
@@ -2109,6 +2306,7 @@ class MainActivity : Activity() {
                     label.animate().alpha(1f).translationY(cardH * (FOCUS_SCALE - 1f) / 2f).setDuration(160).start()
                 }
                 topSheen.alpha = 1f
+                HighContrastFocus.applyViewForeground(v, cardRadius, true)
                 onTileFocused(index)
             } else {
                 cell.translationZ = 0f
@@ -2116,6 +2314,7 @@ class MainActivity : Activity() {
                 v.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(EASE).start()
                 label.animate().alpha(0f).translationY(0f).setDuration(120).start()
                 topSheen.alpha = 0f
+                HighContrastFocus.applyViewForeground(v, cardRadius, false)
             }
         }
         tile.cameraDistance = 9000 * unit
@@ -2182,6 +2381,14 @@ class MainActivity : Activity() {
     }
 
     internal fun makeWallpaper(style: String): Bitmap {
+        if (CustomMedia.hasSafWallpaper(this)) {
+            val safBmp = CustomMedia.getSafWallpaperBitmap(this, 1280, 720)
+            if (safBmp != null && !safBmp.isRecycled) {
+                val copy = safBmp.copy(Bitmap.Config.ARGB_8888, true)
+                return bakeShade(copy)
+            }
+            // If SAF URI is inaccessible (e.g., USB removed or permission revoked), fall through safely
+        }
         if (CustomMedia.isCustomWallpaperEnabled(this, CustomMedia.SCOPE_CLASSIC)) {
             val subMode = CustomMedia.getCustomWallpaperSubMode(this, CustomMedia.SCOPE_CLASSIC)
             if (subMode == CustomMedia.CUSTOM_MODE_REDDIT || Scenes.REDDIT_WALLPAPER_ID == style) {
@@ -4318,6 +4525,25 @@ class MainActivity : Activity() {
         }
         resetIdle()
         if (!replayingBack) navSound(this, ev)
+
+        if (ev.keyCode == KeyEvent.KEYCODE_BACK && ev.action == KeyEvent.ACTION_UP) {
+            if (VoiceAssistantOverlay.isShowing()) {
+                VoiceAssistantOverlay.dismiss()
+                dialogManager.restoreFocusSafe(null)
+                return true
+            }
+            if (AiAssistantOverlay.isShowing()) {
+                AiAssistantOverlay.dismiss()
+                dialogManager.restoreFocusSafe(null)
+                return true
+            }
+            if (ControlPanelOverlay.isShowing()) {
+                ControlPanelOverlay.dismiss()
+                dialogManager.restoreFocusSafe(null)
+                return true
+            }
+        }
+
         val sp = search
         if (sp != null && pickerLayer === sp.layer && menuLayer == null) {
             return sp.dispatch(ev) || super.dispatchKeyEvent(ev)
@@ -4858,151 +5084,11 @@ class MainActivity : Activity() {
         }
     }
 
-    internal fun showOptions(index: Int) {
-        val a = shown[index]
-        val tile = tiles[index]
-        val labels = ArrayList<String>()
-        val actions = ArrayList<Runnable>()
-        labels.add(I18n.resourceString(this, R.string.text_open_4f0000))
-        actions.add(Runnable { launchAnimated(tile, a) })
-        if (FOLDER_KEY != a.key) {
-            labels.add(I18n.resourceString(this, R.string.text_rename_f9a6a6))
-            actions.add(Runnable { promptRenameApp(a) { reload(a.key) } })
-            labels.add(I18n.resourceString(this, R.string.text_change_app_icon))
-            actions.add(Runnable { promptChangeAppIcon(a) { reload(a.key) } })
-        }
-        labels.add("Category & Filter Browser")
-        actions.add(Runnable { showComposeHome("APPS") })
-        if (folderMode) {
-            labels.add(I18n.resourceString(this, R.string.text_show_on_home_screen))
-            actions.add(Runnable { setOtherApp(a, false) })
-            if (!isSettings(a)) {
-                labels.add(I18n.resourceString(this, R.string.text_hide))
-                actions.add(Runnable { setHidden(a, true) })
-            }
-        } else {
-            labels.add(I18n.resourceString(this, R.string.text_move))
-            actions.add(Runnable { startMove(index) })
-            if (!isSettings(a)) {
-                labels.add(I18n.resourceString(this, R.string.text_move_to_other_apps))
-                actions.add(Runnable { setOtherApp(a, true) })
-                labels.add(I18n.resourceString(this, R.string.text_hide))
-                actions.add(Runnable { setHidden(a, true) })
-            }
-        }
-        val uninstLabel = I18n.resourceString(this, R.string.text_uninstall_3fd78c)
-        if (!isSettings(a) && INPUTS_KEY != a.key) {
-            labels.add(I18n.resourceString(this, R.string.text_app_info_c575c9))
-            actions.add(
-                Runnable {
-                    startSafe(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}")))
-                }
-            )
-            if (!a.system) {
-                labels.add(uninstLabel)
-                actions.add(Runnable { startSafe(Intent(Intent.ACTION_DELETE, Uri.parse("package:${a.pkg}"))) })
-            }
-        }
-        if (!folderMode) {
-            labels.add(I18n.resourceString(this, R.string.text_reset_layout))
-            actions.add(
-                Runnable {
-                    prefs.edit().remove(PREF_ORDER).apply()
-                    reload(a.key)
-                }
-            )
-        }
-        showMenu(tile, a.label ?: "", labels, actions, labels.indexOf(uninstLabel))
-    }
+    internal fun showOptions(index: Int) = dialogManager.showOptions(index)
 
     // ---------------------------------------------------------------- Control Center
 
-    internal fun showControlCenter() {
-        ControlPanelOverlay.dismiss()
-        dropPicker()
-        stopSway(null)
-        popoverReturn = if (Scenes.isScenesLook(this)) sceneHome?.moonBtn ?: ccButton else ccButton
-        val layer = FrameLayout(this)
-        layer.isClickable = true
-        layer.clipChildren = false
-        val blurryBg = ControlPanelOverlay.isBlurryBgMode(this)
-        if (blurryBg) {
-            addBlurredBackdrop(layer, 0x80000000.toInt())
-        } else {
-            val dim = View(this)
-            dim.setBackgroundColor(0x38000000)
-            layer.addView(dim, match())
-        }
-
-        val cells = ArrayList<View>()
-        val panel = ControlPanelOverlay.buildControlPanelView(
-            this,
-            screenW,
-            screenH,
-            unit,
-            glassSource,
-            cells,
-            Runnable {
-                closeProfilePicker()
-                ControlPanelOverlay.openInputs(this) { showInputs(popoverReturn ?: ccButton) }
-            },
-            Runnable {
-                dropPicker()
-                pickerLayer = null
-                popoverReturn = null
-                weatherOpen = false
-                returningFromSettings = true
-                startActivity(
-                    Intent(this, SettingsActivity::class.java)
-                        .putExtra("page", SettingsActivity.BUTTON_MAPPER)
-                )
-            },
-            Runnable {
-                val ret = popoverReturn ?: ccButton
-                dropPicker()
-                pickerLayer = null
-                popoverReturn = null
-                weatherOpen = false
-                val sh = sceneHome
-                if (sh != null) {
-                    sh.showGearSheet(ret)
-                } else {
-                    returningFromSettings = true
-                    startActivity(Intent(this, SettingsActivity::class.java))
-                }
-            },
-            Runnable {
-                closeProfilePicker()
-                showSearch(null)
-            }
-        )
-
-        if (panel != null) {
-            val maxH = (screenH - dp(100)).coerceAtLeast(dp(250))
-            val plp = panel.layoutParams as? FrameLayout.LayoutParams
-                ?: FrameLayout.LayoutParams(
-                    dp(380),
-                    maxH
-                )
-            plp.gravity = Gravity.TOP or Gravity.END
-            plp.topMargin = dp(58)
-            plp.rightMargin = dockOuter
-            plp.height = maxH
-            panel.layoutParams = plp
-            layer.addView(panel, plp)
-        }
-
-        root.addView(layer, match())
-        pickerLayer = layer
-        pickerCells = cells
-        layer.alpha = 0f
-        panel?.translationY = -dp(10).toFloat()
-        layer.animate().alpha(1f).setDuration(200).withEndAction {
-            if (blurryBg) hideUnderOverlay(layer)
-        }.start()
-        panel?.animate()?.translationY(0f)?.setDuration(260)?.setInterpolator(EASE)?.start()
-        if (cells.isNotEmpty()) cells[0].requestFocus()
-    }
+    internal fun showControlCenter() = dialogManager.showControlCenter()
 
     internal fun interface Status {
         fun get(): String
@@ -5019,96 +5105,7 @@ class MainActivity : Activity() {
         status: Status?,
         square: Boolean,
         click: View.OnClickListener
-    ): View {
-        val circle = title == null
-        val radius = if (circle) h / 2f else if (square) dp(26).toFloat() else h / 2f
-        val glass = LiquidGlass(radius, 0x24FFFFFF, glassSource, screenW, screenH, unit).adaptive().darker(0x59)
-        glass.lens = dp(7).toFloat()
-        val t = LinearLayout(this)
-        t.orientation = if (square) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        t.gravity = Gravity.CENTER
-        t.background = glass
-        t.isFocusable = true
-        t.isClickable = true
-        t.setPadding(if (circle) 0 else dp(16), 0, if (circle) 0 else dp(14), 0)
-        val gs = if (square) dp(54) else if (circle) dp(30) else dp(28)
-        val gi = ImageView(this)
-        gi.setImageBitmap(Glyphs.get(glyph, gs, if (glyph == "wifi") 0xFF0A84FF.toInt() else Color.WHITE))
-        t.addView(gi, LinearLayout.LayoutParams(gs, gs))
-        var sub: TextView? = null
-        var titleView: TextView? = null
-        if (!circle) {
-            val texts = LinearLayout(this)
-            texts.orientation = LinearLayout.VERTICAL
-            texts.gravity = if (square) Gravity.CENTER_HORIZONTAL else Gravity.START
-            val tt = text(if (square) 13.5f else 13f, Ui.font(this, "medium"), 1f)
-            titleView = tt
-            tt.text = title
-            tt.setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
-            tt.maxLines = 2
-            texts.addView(tt)
-            if (status != null) {
-                val subTv = text(11.5f, Ui.font(this, "regular"), 0.85f)
-                subTv.setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
-                subTv.text = status.get()
-                subTv.isSingleLine = true
-                subTv.ellipsize = TextUtils.TruncateAt.END
-                texts.addView(subTv)
-                sub = subTv
-            }
-            val tlp = LinearLayout.LayoutParams(
-                if (square) ViewGroup.LayoutParams.WRAP_CONTENT else 0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                if (square) 0f else 1f
-            )
-            if (square) tlp.topMargin = dp(12)
-            else tlp.leftMargin = dp(10)
-            t.addView(texts, tlp)
-        }
-        val subRef = sub
-        val white = GradientDrawable()
-        white.cornerRadius = radius
-        white.setColor(0xF7FFFFFF.toInt())
-        val glyphColor = if (glyph == "wifi") 0xFF0A84FF.toInt() else Color.WHITE
-        t.setOnFocusChangeListener { v, has ->
-            t.background = if (has) white else glass
-            gi.setImageBitmap(
-                Glyphs.get(
-                    glyph,
-                    gs,
-                    if (has) (if (glyph == "wifi") 0xFF0A84FF.toInt() else 0xFF111114.toInt()) else glyphColor
-                )
-            )
-            titleView?.let { tt ->
-                tt.setTextColor(if (has) 0xFF111114.toInt() else Color.WHITE)
-                tt.setShadowLayer(if (has) 0f else dp(4).toFloat(), 0f, if (has) 0f else dp(1).toFloat(), 0x99000000.toInt())
-            }
-            subRef?.let { sr ->
-                sr.setTextColor(if (has) 0xB3111114.toInt() else Color.WHITE)
-                sr.setShadowLayer(if (has) 0f else dp(4).toFloat(), 0f, if (has) 0f else dp(1).toFloat(), 0x99000000.toInt())
-            }
-            val mf = memBarFill
-            val mfParent = mf?.parent as? View
-            val mfGrandParent = mfParent?.parent as? View
-            if (mf != null && mfParent != null && v === mfGrandParent?.parent) {
-                (mfParent.background as? GradientDrawable)?.setColor(if (has) 0x33111114 else 0x40FFFFFF)
-                (mf.background as? GradientDrawable)?.setColor(
-                    if (has) 0xFF111114.toInt() else if (memoryUsed() > 0.85f) 0xFFFF9F0A.toInt() else Color.WHITE
-                )
-            }
-            v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f)
-                .setDuration(200).setInterpolator(LIFT).start()
-        }
-        t.setOnClickListener { v ->
-            click.onClick(v)
-            if (subRef != null && status != null) subRef.text = status.get()
-        }
-        val lp = FrameLayout.LayoutParams(w, h)
-        lp.leftMargin = x
-        lp.topMargin = y
-        panel.addView(t, lp)
-        return t
-    }
+    ): View = dialogManager.ccTile(panel, x, y, w, h, glyph, title, status, square, click)
 
     // ---------------------------------------------------------------- memory
 
@@ -5299,81 +5296,7 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- inputs
 
-    internal fun showInputs(from: View?) {
-        val list = Inputs.list(this)
-        if (list.isEmpty()) {
-            ControlPanelOverlay.showInputsOverlay(this)
-            return
-        }
-        dropPicker()
-        stopSway(null)
-        popoverReturn = from
-        val layer = FrameLayout(this)
-        layer.isClickable = true
-        layer.clipChildren = false
-        val shadeView = View(this)
-        shadeView.background = GradientDrawable(
-            GradientDrawable.Orientation.RIGHT_LEFT,
-            intArrayOf(0x99000000.toInt(), 0x40000000, 0x00000000)
-        )
-        layer.addView(shadeView, FrameLayout.LayoutParams(screenW * 3 / 5, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
-
-        val col = dp(141)
-        val gap = dp(13)
-        val cap = (col - gap) / 2
-        val panel = FrameLayout(this)
-        panel.clipChildren = false
-        val cells = ArrayList<View>()
-        val title = text(13f, Ui.font(this, "semibold"), 0.75f)
-        title.text = I18n.resourceString(this, R.string.text_inputs)
-        panel.addView(title, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20)))
-        val top = dp(26)
-        for (i in list.indices) {
-            val inputItem = list[i]
-            val x = (i % 2) * (col + gap)
-            val y = top + (i / 2) * (cap + gap)
-            cells.add(
-                ccTile(
-                    panel,
-                    x,
-                    y,
-                    col,
-                    cap,
-                    Inputs.glyph(inputItem),
-                    inputItem.label,
-                    if (inputItem.disconnected) {
-                        Status { I18n.resourceString(this, R.string.text_not_connected_ebd8d2) }
-                    } else {
-                        null
-                    },
-                    false
-                ) {
-                    closeProfilePicker()
-                    if (!Inputs.open(this, inputItem)) {
-                        toast(I18n.resourceString(this, R.string.message_cannot_switch_input, inputItem.label))
-                    }
-                }
-            )
-        }
-        val rows = (list.size + 1) / 2
-        val plp = FrameLayout.LayoutParams(
-            2 * col + gap,
-            top + rows * cap + (rows - 1) * gap,
-            Gravity.TOP or Gravity.END
-        )
-        plp.topMargin = dp(72)
-        plp.rightMargin = dockOuter
-        layer.addView(panel, plp)
-
-        root.addView(layer, match())
-        pickerLayer = layer
-        pickerCells = cells
-        layer.alpha = 0f
-        panel.translationY = -dp(10).toFloat()
-        layer.animate().alpha(1f).setDuration(200).start()
-        panel.animate().translationY(0f).setDuration(260).setInterpolator(EASE).start()
-        cells[0].requestFocus()
-    }
+    internal fun showInputs(from: View?) = dialogManager.showInputs(from)
 
     // ---------------------------------------------------------------- internet status
 
@@ -5522,34 +5445,7 @@ class MainActivity : Activity() {
         }
     }
 
-    internal fun showWeather() {
-        if (weatherOpen || !Weather.enabled(this)) return
-        dropPicker()
-        stopSway(null)
-        weatherOpen = true
-        popoverReturn = if (Scenes.isScenesLook(this)) sceneHome?.weatherBtn ?: weatherCard else weatherCard
-        val layer = FrameLayout(this)
-        layer.isClickable = true
-        addBlurredBackdrop(layer, 0x80000000.toInt())
-        val full = WeatherView(this, true, unit)
-        full.update(Weather.cached(this))
-        val lp = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
-        )
-        layer.addView(full, lp)
-        root.addView(layer, match())
-        pickerLayer = layer
-        pickerCells = emptyList()
-        layer.alpha = 0f
-        full.scaleX = 0.92f
-        full.scaleY = 0.92f
-        layer.animate().alpha(1f).setDuration(220).withEndAction { hideUnderOverlay(layer) }.start()
-        full.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(LIFT).start()
-        Weather.refresh(this, true) {
-            full.update(Weather.cached(this))
-            updateWeather()
-        }
-    }
+    internal fun showWeather() = dialogManager.showWeather()
 
     // ---------------------------------------------------------------- profiles
 
@@ -5565,355 +5461,37 @@ class MainActivity : Activity() {
         av.visibility = View.VISIBLE
     }
 
-    internal fun showProfilePicker(wake: Boolean) {
-        val list = Profiles.list(this)
-        if (list.isEmpty()) return
-        dropPicker()
-        stopSway(null)
-        popoverReturn = avatarView
-        val layer = FrameLayout(this)
-        layer.isClickable = true
-        addBlurredBackdrop(layer, if (wake) 0xA6000000.toInt() else 0x80000000.toInt())
+    internal fun showProfilePicker(wake: Boolean) = dialogManager.showProfilePicker(wake)
 
-        val box = LinearLayout(this)
-        box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER_HORIZONTAL
-        val title = text(26f, Ui.font(this, "display"), 1f)
-        title.text = I18n.resourceString(this, R.string.text_who_s_watching)
-        box.addView(title)
-        if (wake) {
-            val sub = text(14f, Ui.font(this, "regular"), 0.7f)
-            sub.text = I18n.resourceString(this, R.string.text_welcome_back)
-            val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            slp.topMargin = dp(4)
-            box.addView(sub, slp)
-        }
+    internal fun profileMenu(cell: View?) = dialogManager.profileMenu(cell)
 
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER
-        row.clipChildren = false
-        val sz = dp(112)
-        val gap = dp(28)
-        val cur = Profiles.current(this)
-        var focusMe: View? = null
-        val cells = ArrayList<View>()
-        for (p in list) {
-            val cell = LinearLayout(this)
-            cell.orientation = LinearLayout.VERTICAL
-            cell.gravity = Gravity.CENTER_HORIZONTAL
-            cell.clipChildren = false
+    internal fun pickProfile(id: String, wake: Boolean) = dialogManager.pickProfile(id, wake)
 
-            val av = ImageView(this)
-            av.setImageBitmap(Profiles.avatar(this, p, sz))
-            av.isFocusable = true
-            av.isClickable = true
-            av.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) {
-                    o.setOval(0, 0, v.width, v.height)
-                }
-            }
-            av.clipToOutline = true
-            cell.addView(av, LinearLayout.LayoutParams(sz, sz))
-            cells.add(av)
+    internal fun askPin(id: String, wake: Boolean) = dialogManager.askPin(id, wake)
 
-            val name = text(15f, Ui.font(this, "medium"), if (p.id == cur.id) 1f else 0.75f)
-            name.text = p.name
-            val nlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            nlp.topMargin = dp(10)
-            cell.addView(name, nlp)
+    internal fun applyProfileSwitch(id: String, wake: Boolean) = dialogManager.applyProfileSwitch(id, wake)
 
-            val ring = GradientDrawable()
-            ring.shape = GradientDrawable.OVAL
-            ring.setColor(Color.TRANSPARENT)
-            ring.setStroke(dp(3), Color.WHITE)
-            av.setOnFocusChangeListener { v, has ->
-                av.foreground = if (has) ring else null
-                name.alpha = if (has || p.id == Profiles.current(this).id) 1f else 0.75f
-                v.animate().scaleX(if (has) 1.12f else 1f).scaleY(if (has) 1.12f else 1f)
-                    .setDuration(200).setInterpolator(LIFT).start()
-            }
-            av.setOnClickListener { pickProfile(p.id, wake) }
-            if (p.id == cur.id) focusMe = av
+    internal fun hideUnderOverlay(overlay: View?) = dialogManager.hideUnderOverlay(overlay)
 
-            val clp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            if (row.childCount > 0) clp.leftMargin = gap
-            row.addView(cell, clp)
-        }
-        val rlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        rlp.topMargin = dp(32)
-        box.addView(row, rlp)
+    internal fun restoreUnderOverlay() = dialogManager.restoreUnderOverlay()
 
-        if (!wake) {
-            val manage = text(14f, Ui.font(this, "medium"), 0.8f)
-            manage.text = I18n.resourceString(this, R.string.text_manage_profiles)
-            manage.setPadding(dp(20), dp(8), dp(20), dp(8))
-            manage.isFocusable = true
-            manage.isClickable = true
-            val pill = GradientDrawable()
-            pill.cornerRadius = dp(16).toFloat()
-            pill.setColor(0x26FFFFFF)
-            val pillFocus = GradientDrawable()
-            pillFocus.cornerRadius = dp(16).toFloat()
-            pillFocus.setColor(Color.WHITE)
-            manage.background = pill
-            manage.setOnFocusChangeListener { v, has ->
-                manage.background = if (has) pillFocus else pill
-                manage.setTextColor(if (has) 0xFF111114.toInt() else Color.WHITE)
-                v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f)
-                    .setDuration(180).setInterpolator(LIFT).start()
-            }
-            manage.setOnClickListener {
-                closeProfilePicker()
-                returningFromSettings = true
-                startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", SettingsActivity.PROFILES))
-            }
-            val mlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            mlp.topMargin = dp(28)
-            box.addView(manage, mlp)
-            cells.add(manage)
-        }
+    internal fun dropPicker() = dialogManager.dropPicker()
 
-        layer.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        root.addView(layer, match())
-        pickerLayer = layer
-        pickerCells = cells
-        layer.alpha = 0f
-        box.scaleX = 0.94f
-        box.scaleY = 0.94f
-        layer.animate().alpha(1f).setDuration(220).withEndAction { hideUnderOverlay(layer) }.start()
-        box.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(LIFT).start()
-        if (focusMe != null) focusMe.requestFocus()
-        else if (cells.isNotEmpty()) cells[0].requestFocus()
-    }
+    internal fun releaseSearch() = dialogManager.releaseSearch()
 
-    internal fun profileMenu(cell: View?) {
-        val pc = pickerCells ?: return
-        val i = pc.indexOf(cell)
-        val list = Profiles.list(this)
-        if (i < 0 || i >= list.size) return
-        val p = list[i]
-        val l = ArrayList<String>()
-        val act = ArrayList<Runnable>()
-        l.add(I18n.resourceString(this, R.string.text_switch_to_profile))
-        act.add(Runnable { pickProfile(p.id, false) })
-        l.add(I18n.resourceString(this, R.string.text_manage_profiles))
-        act.add(
-            Runnable {
-                closeProfilePicker()
-                returningFromSettings = true
-                startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", SettingsActivity.PROFILES))
-            }
-        )
-        showMenu(cell, p.name, l, act, -1)
-    }
+    internal fun addBlurredBackdrop(layer: FrameLayout, scrim: Int) = dialogManager.addBlurredBackdrop(layer, scrim)
 
-    internal fun pickProfile(id: String, wake: Boolean) {
-        if (Profiles.hasPin(this, id)) {
-            askPin(id, wake)
-        } else {
-            applyProfileSwitch(id, wake)
-        }
-    }
+    internal fun closeProfilePicker() = dialogManager.closeProfilePicker()
 
-    internal fun askPin(id: String, wake: Boolean) {
-        val input = EditText(this)
-        input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        input.hint = I18n.resourceString(this, R.string.hint_pin)
-        input.keyListener = DigitsKeyListener.getInstance("0123456789")
-        val dlg = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(I18n.resourceString(this, R.string.text_enter_pin, Profiles.name(this, id)))
-            .setView(input)
-            .setPositiveButton(I18n.resourceString(this, R.string.text_unlock)) { _, _ ->
-                if (Profiles.checkPin(this, id, input.text.toString())) applyProfileSwitch(id, wake)
-                else {
-                    toast(I18n.resourceString(this, R.string.message_wrong_pin))
-                    askPin(id, wake)
-                }
-            }
-            .setNegativeButton(I18n.resourceString(this, R.string.text_cancel), null)
-            .show()
-        Ui.setupDialogEditText(input, dlg)
-        input.requestFocus()
-    }
-
-    internal fun applyProfileSwitch(id: String, wake: Boolean) {
-        Profiles.setCurrent(this, id)
-        prefs = Profiles.homePrefs(this)
-        refreshAvatar()
-        if (wake) {
-            closeProfilePicker()
-            resetIdle()
-            return
-        }
-        recreate()
-    }
-
-    internal fun hideUnderOverlay(overlay: View?) {
-        if (hiddenUnderOverlay != null) return
-        val hidden = ArrayList<View>()
-        for (i in 0 until root.childCount) {
-            val child = root.getChildAt(i)
-            if (child === overlay || child === launchDimView || child === composeCatalogView || child === composeAmbientView) {
-                continue
-            }
-            if (child.visibility == View.VISIBLE) {
-                child.visibility = View.INVISIBLE
-                hidden.add(child)
-            }
-        }
-        hiddenUnderOverlay = hidden
-    }
-
-    internal fun restoreUnderOverlay() {
-        val list = hiddenUnderOverlay ?: return
-        for (child in list) {
-            if (child.parent === root) {
-                child.visibility = View.VISIBLE
-            }
-        }
-        hiddenUnderOverlay = null
-    }
-
-    internal fun dropPicker() {
-        val pl = pickerLayer ?: return
-        restoreUnderOverlay()
-        releaseSearch()
-        root.removeView(pl)
-        pickerLayer = null
-        pickerCells = null
-        weatherOpen = false
-        if (::weatherCard.isInitialized) weatherCard.alpha = weatherAlpha()
-    }
-
-    internal fun releaseSearch() {
-        val sp = search ?: return
-        sp.release()
-        if (sp.layer === pickerLayer) search = null
-    }
-
-    internal fun addBlurredBackdrop(layer: FrameLayout, scrim: Int) {
-        val iv = ImageView(this)
-        iv.scaleType = ImageView.ScaleType.CENTER_CROP
-        val src = if (::wallView.isInitialized && wallView.drawable is BitmapDrawable) {
-            (wallView.drawable as BitmapDrawable).bitmap
-        } else {
-            wallBlur
-        }
-        val blur = if (src != null) Ui.glassBackdrop(src, 120, 68) else null
-        if (blur != null) iv.setImageBitmap(blur)
-        layer.addView(iv, match())
-        val dim = View(this)
-        dim.setBackgroundColor(scrim)
-        layer.addView(dim, match())
-    }
-
-    internal fun closeProfilePicker() {
-        val layer = pickerLayer ?: return
-        val ret = popoverReturn
-        popoverReturn = null
-        releaseSearch()
-        pickerLayer = null
-        pickerCells = null
-        weatherOpen = false
-        restoreUnderOverlay()
-        if (::weatherCard.isInitialized) weatherCard.alpha = weatherAlpha()
-        layer.animate().alpha(0f).setDuration(180)
-            .withEndAction { root.removeView(layer) }.start()
-        if (ret != null && ret.visibility == View.VISIBLE && ret.alpha > 0f && ret.windowToken != null) {
-            ret.requestFocus()
-        } else if (Scenes.isScenesLook(this) && sceneHome != null) {
-            val sh = sceneHome!!
-            sh.focusDock(sh.focusedDockIdx)
-        } else if (tiles.isNotEmpty()) {
-            focusIndex(focusedIndex)
-        }
-    }
-
-    internal fun pickerMove(k: Int) {
-        val pc = pickerCells ?: return
-        val cur = currentFocus ?: return
-        val from = pc.indexOf(cur)
-        if (from < 0) return
-        val cols = if (pc.size >= 4 && pc.size <= 6) 2 else pc.size
-        val step = when (k) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> -1
-            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
-            KeyEvent.KEYCODE_DPAD_UP -> -cols
-            KeyEvent.KEYCODE_DPAD_DOWN -> cols
-            else -> 0
-        }
-        val to = from + step
-        if (to >= 0 && to < pc.size && (step != 1 && step != -1 || from / cols == to / cols)) {
-            pc[to].requestFocus()
-        }
-    }
+    internal fun pickerMove(k: Int) = dialogManager.pickerMove(k)
 
     // ---------------------------------------------------------------- search
 
-    internal fun showSearch(query: String?) {
-        dropPicker()
-        stopSway(null)
-        popoverReturn = if (Scenes.isScenesLook(this)) sceneHome?.searchBtn ?: searchButton else searchButton
-        val sp = SearchPanel(this)
-        search = sp
-        pickerLayer = sp.layer
-        pickerCells = emptyList()
-        sp.show(query) { hideUnderOverlay(sp.layer) }
-    }
+    internal fun showSearch(query: String?) = dialogManager.showSearch(query)
 
-    internal fun keyboardSearch(ev: KeyEvent): Boolean {
-        if (ev.action != KeyEvent.ACTION_DOWN) return false
-        if (ev.isCtrlPressed || ev.isAltPressed || ev.isMetaPressed) return false
-        if (ev.keyCode == KeyEvent.KEYCODE_BACK || ev.keyCode == KeyEvent.KEYCODE_MENU
-            || ev.keyCode == KeyEvent.KEYCODE_HOME || ev.keyCode == KeyEvent.KEYCODE_ESCAPE
-            || ev.keyCode == KeyEvent.KEYCODE_SEARCH || ev.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            || ev.keyCode == KeyEvent.KEYCODE_VOLUME_UP || ev.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-            || ev.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
-        ) {
-            return false
-        }
-        val ch = ev.unicodeChar
-        if (ch == 0 || Character.isISOControl(ch)) return false
-        showSearch(ch.toChar().toString())
-        return true
-    }
+    internal fun keyboardSearch(ev: KeyEvent): Boolean = dialogManager.keyboardSearch(ev)
 
-    internal fun holdBackSearch(ev: KeyEvent): Boolean {
-        if (replayingBack) return false
-        if (ev.keyCode != KeyEvent.KEYCODE_BACK) return false
-        val hasBackStack = folderMode
-        if (ev.action == KeyEvent.ACTION_DOWN) {
-            if (ev.repeatCount == 0) {
-                backDownAt = SystemClock.uptimeMillis()
-                backFired = false
-            }
-            if (!backFired && !hasBackStack && SystemClock.uptimeMillis() - backDownAt >= 650L) {
-                backFired = true
-                showSearch(null)
-                search?.mic?.requestFocus()
-                search?.listen()
-            }
-            return true
-        }
-        if (ev.action == KeyEvent.ACTION_UP) {
-            val wasLong = backFired
-            backDownAt = 0L
-            backFired = false
-            if (wasLong) return true
-            val down = KeyEvent(ev.downTime, ev.eventTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0)
-            val up = KeyEvent(ev.downTime, ev.eventTime, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0)
-            replayingBack = true
-            try {
-                dispatchKeyEvent(down)
-                dispatchKeyEvent(up)
-            } finally {
-                replayingBack = false
-            }
-            return true
-        }
-        return false
-    }
+    internal fun holdBackSearch(ev: KeyEvent): Boolean = dialogManager.holdBackSearch(ev)
 
     // ---------------------------------------------------------------- idle / screensaver
 
@@ -6109,88 +5687,10 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- menu & move
 
-    internal fun showMenu(anchor: View?, title: String, labels: List<String>, actions: List<Runnable>, danger: Int) {
-        closeMenu()
-        stopSway(null)
-        val layer = FrameLayout(this)
-        layer.isClickable = true
-        layer.setBackgroundColor(0x80000000.toInt())
-        layer.setOnClickListener { closeMenu() }
+    internal fun showMenu(anchor: View?, title: String, labels: List<String>, actions: List<Runnable>, danger: Int) =
+        dialogManager.showMenu(anchor, title, labels, actions, danger)
 
-        val card = LinearLayout(this)
-        card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(24), dp(20), dp(24), dp(20))
-        val glass = LiquidGlass(dp(22).toFloat(), 0x26FFFFFF, glassSource, screenW, screenH, unit).darker(0x66)
-        glass.lens = dp(10).toFloat()
-        card.background = glass
-        card.outlineProvider = roundedOutline(floatArrayOf(dp(22).toFloat()))
-        card.clipToOutline = true
-        card.isClickable = true
-
-        val t = text(18f, Ui.font(this, "semibold"), 1f)
-        t.text = title
-        card.addView(t)
-        val div = View(this)
-        div.setBackgroundColor(0x24FFFFFF)
-        val dlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
-        dlp.topMargin = dp(12)
-        dlp.bottomMargin = dp(8)
-        card.addView(div, dlp)
-
-        val norm = GradientDrawable()
-        norm.cornerRadius = dp(11).toFloat()
-        norm.setColor(0x14FFFFFF)
-        val focus = GradientDrawable()
-        focus.cornerRadius = dp(11).toFloat()
-        focus.setColor(Color.WHITE)
-        val dFocus = GradientDrawable()
-        dFocus.cornerRadius = dp(11).toFloat()
-        dFocus.setColor(0xFFFF453A.toInt())
-
-        for (i in labels.indices) {
-            val item = text(15f, Ui.font(this, "medium"), 1f)
-            item.text = labels[i]
-            val d = i == danger
-            if (d) item.setTextColor(0xFFFF6961.toInt())
-            item.setPadding(dp(16), dp(10), dp(16), dp(10))
-            item.isFocusable = true
-            item.isClickable = true
-            item.background = norm
-            item.setOnFocusChangeListener { v, has ->
-                item.background = if (has) (if (d) dFocus else focus) else norm
-                item.setTextColor(if (has) (if (d) Color.WHITE else 0xFF111114.toInt()) else if (d) 0xFFFF6961.toInt() else Color.WHITE)
-                v.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f)
-                    .setDuration(140).setInterpolator(LIFT).start()
-            }
-            val act = actions[i]
-            item.setOnClickListener {
-                closeMenu()
-                anchor?.post { act.run() } ?: act.run()
-            }
-            val ilp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            ilp.topMargin = dp(6)
-            card.addView(item, ilp)
-        }
-
-        layer.addView(card, FrameLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        root.addView(layer, match())
-        menuLayer = layer
-        layer.alpha = 0f
-        card.scaleX = 0.92f
-        card.scaleY = 0.92f
-        layer.animate().alpha(1f).setDuration(180).start()
-        card.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(LIFT).start()
-        if (card.childCount > 2) card.getChildAt(2).requestFocus()
-    }
-
-    internal fun closeMenu() {
-        val ml = menuLayer ?: return
-        menuLayer = null
-        root.removeView(ml)
-        if (tiles.isNotEmpty() && focusedIndex >= 0 && focusedIndex < tiles.size) {
-            tiles[focusedIndex].requestFocus()
-        }
-    }
+    internal fun closeMenu() = dialogManager.closeMenu()
 
     internal fun startMove(index: Int) {
         moveIndex = index

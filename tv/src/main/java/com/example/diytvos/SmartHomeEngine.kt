@@ -194,57 +194,129 @@ object SmartHomeEngine {
         return "Activated ${sc.name} scene"
     }
 
-    /** Non-blocking SSDP / UPnP local network discovery thread */
+    private val discoveryLock = Any()
+
+    @Volatile
+    private var isDiscovering: Boolean = false
+
+    @Volatile
+    private var discoveryGeneration: Long = 0L
+
+    @Volatile
+    private var activeSocket: DatagramSocket? = null
+
+    /** Cancels any in-flight SSDP discovery scan and closes its socket immediately. */
+    fun cancelDiscovery() {
+        val sock: DatagramSocket?
+        synchronized(discoveryLock) {
+            discoveryGeneration++
+            isDiscovering = false
+            sock = activeSocket
+            activeSocket = null
+        }
+        if (sock != null) {
+            try { sock.close() } catch (_: Exception) {}
+        }
+    }
+
+    /** Non-blocking SSDP / UPnP local network discovery thread with duplicate-scan guard, generation-based cancellation, and guaranteed socket cleanup. */
     fun discoverLocalDevicesAsync(c: Context, onDiscovered: Runnable?) {
-        Thread {
+        val myGen: Long
+        synchronized(discoveryLock) {
+            if (isDiscovering) {
+                return
+            }
+            isDiscovering = true
+            myGen = ++discoveryGeneration
+        }
+        val appContext = c.applicationContext
+        Thread({
+            var socket: DatagramSocket? = null
+            var cancelled = false
             try {
                 val ssdpQuery = "M-SEARCH * HTTP/1.1\r\n" +
                         "HOST: 239.255.255.250:1900\r\n" +
                         "MAN: \"ssdp:discover\"\r\n" +
                         "MX: 2\r\n" +
                         "ST: ssdp:all\r\n\r\n"
-                val socket = DatagramSocket()
-                socket.soTimeout = 2500
+                val created = DatagramSocket()
+                created.soTimeout = 2500
+                synchronized(discoveryLock) {
+                    if (myGen != discoveryGeneration) {
+                        cancelled = true
+                        socket = created
+                    } else {
+                        activeSocket = created
+                        socket = created
+                    }
+                }
+                if (cancelled) {
+                    return@Thread
+                }
+
                 val sendData = ssdpQuery.toByteArray()
                 val group = InetAddress.getByName("239.255.255.250")
                 val packet = DatagramPacket(sendData, sendData.size, group, 1900)
-                socket.send(packet)
+                created.send(packet)
 
                 val buf = ByteArray(2048)
                 val rxPacket = DatagramPacket(buf, buf.size)
                 val startTime = System.currentTimeMillis()
+                var discoveredAny = false
 
-                while (System.currentTimeMillis() - startTime < 2500) {
+                while (isDiscovering && myGen == discoveryGeneration && System.currentTimeMillis() - startTime < 2500) {
                     try {
-                        socket.receive(rxPacket)
+                        created.receive(rxPacket)
                         val resp = String(rxPacket.data, 0, rxPacket.length)
                         val ip = rxPacket.address.hostAddress
                         if (resp.contains("LOCATION:", ignoreCase = true) && ip != null) {
-                            if (!devicesList.any { it.ipAddress == ip }) {
-                                val cat = if (resp.contains("light", ignoreCase = true)) Category.LIGHTS else Category.SMART_PLUGS
-                                devicesList.add(
-                                    Device(
-                                        id = "ssdp_${ip.replace('.', '_')}",
-                                        name = "Smart Device ($ip)",
-                                        category = cat,
-                                        ipAddress = ip,
-                                        port = rxPacket.port,
-                                        online = true,
-                                        powerOn = true
+                            synchronized(devicesList) {
+                                if (!devicesList.any { it.ipAddress == ip }) {
+                                    val cat = if (resp.contains("light", ignoreCase = true)) Category.LIGHTS else Category.SMART_PLUGS
+                                    devicesList.add(
+                                        Device(
+                                            id = "ssdp_${ip.replace('.', '_')}",
+                                            name = "Smart Device ($ip)",
+                                            category = cat,
+                                            ipAddress = ip,
+                                            port = rxPacket.port,
+                                            online = true,
+                                            powerOn = true
+                                        )
                                     )
-                                )
+                                    discoveredAny = true
+                                }
                             }
                         }
                     } catch (_: Exception) {
                         break
                     }
                 }
-                socket.close()
-                saveDevices(c)
+                if (myGen != discoveryGeneration) {
+                    cancelled = true
+                } else if (discoveredAny) {
+                    synchronized(devicesList) {
+                        saveDevices(appContext)
+                    }
+                }
             } catch (e: Exception) {
-                Log.w(TAG, "Discovery SSDP exception: $e")
+                if (myGen == discoveryGeneration) {
+                    Log.w(TAG, "Discovery SSDP exception: $e")
+                } else {
+                    cancelled = true
+                }
+            } finally {
+                try { socket?.close() } catch (_: Exception) {}
+                synchronized(discoveryLock) {
+                    if (activeSocket === socket) activeSocket = null
+                    if (myGen == discoveryGeneration) {
+                        isDiscovering = false
+                    }
+                }
             }
-            onDiscovered?.run()
-        }.start()
+            if (!cancelled && myGen == discoveryGeneration) {
+                onDiscovered?.run()
+            }
+        }, "smarthome-ssdp-discovery").start()
     }
 }
