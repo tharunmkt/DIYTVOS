@@ -47,7 +47,6 @@ import com.example.diytvos.Profiles
 import com.example.diytvos.R
 import com.example.diytvos.Scenes
 import com.example.diytvos.SearchPanel
-import com.example.diytvos.SettingsActivity
 import com.example.diytvos.Ui
 import com.example.diytvos.Weather
 import com.example.diytvos.WeatherView
@@ -116,9 +115,9 @@ class DialogManager(private val activity: MainActivity) {
                 popoverReturn = null
                 weatherOpen = false
                 activity.returningFromSettings = true
-                activity.startActivity(
-                    Intent(activity, SettingsActivity::class.java)
-                        .putExtra("page", SettingsActivity.BUTTON_MAPPER)
+                activity.startSafe(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             },
             Runnable {
@@ -131,8 +130,7 @@ class DialogManager(private val activity: MainActivity) {
                 if (sh != null) {
                     sh.showGearSheet(ret)
                 } else {
-                    activity.returningFromSettings = true
-                    activity.startActivity(Intent(activity, SettingsActivity::class.java))
+                    ControlPanelOverlay.showPersonalizationHubDialog(activity)
                 }
             },
             Runnable {
@@ -481,8 +479,7 @@ class DialogManager(private val activity: MainActivity) {
             }
             manage.setOnClickListener {
                 closeProfilePicker()
-                activity.returningFromSettings = true
-                activity.startActivity(Intent(activity, SettingsActivity::class.java).putExtra("page", SettingsActivity.PROFILES))
+                ControlPanelOverlay.showProfilesManagerDialog(activity)
             }
             val mlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             mlp.topMargin = activity.dp(28)
@@ -517,8 +514,7 @@ class DialogManager(private val activity: MainActivity) {
         act.add(
             Runnable {
                 closeProfilePicker()
-                activity.returningFromSettings = true
-                activity.startActivity(Intent(activity, SettingsActivity::class.java).putExtra("page", SettingsActivity.PROFILES))
+                ControlPanelOverlay.showProfilesManagerDialog(activity)
             }
         )
         showMenu(cell, p.name, l, act, -1)

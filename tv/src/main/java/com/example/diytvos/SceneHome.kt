@@ -3493,8 +3493,7 @@ internal class SceneHome(val host: MainActivity) {
             I18n.resourceString(host, R.string.text_language_weather_scenes_apps_and_people)
         ) {
             closeSheetImmediate()
-            host.returningFromSettings = true
-            host.startActivity(Intent(host, SettingsActivity::class.java))
+            ControlPanelOverlay.showPersonalizationHubDialog(host)
         }
         card.addView(btnHomeSettings)
         rows.add(btnHomeSettings)

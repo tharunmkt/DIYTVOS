@@ -1065,9 +1065,9 @@ internal object ControlPanelOverlay {
                     populate.run()
                 }
             }))
-            actions.add(Pair("Open Wallpaper Settings", Runnable {
+            actions.add(Pair("Open Display & Picture Settings", Runnable {
                 dismissPersonalizationHub()
-                host.startActivity(Intent(host, SettingsActivity::class.java))
+                startSettingsIntent(host, android.provider.Settings.ACTION_DISPLAY_SETTINGS)
             }))
             for ((label, action) in actions) {
                 addActionPill(host, content, label, action)
@@ -1101,9 +1101,9 @@ internal object ControlPanelOverlay {
                 setPadding(0, 0, 0, 12)
             }
             content.addView(info)
-            addActionPill(host, content, "Open Custom Media Manager", Runnable {
+            addActionPill(host, content, "Open App Settings", Runnable {
                 dismissPersonalizationHub()
-                host.startActivity(Intent(host, SettingsActivity::class.java))
+                startSettingsIntent(host, android.provider.Settings.ACTION_APPLICATION_SETTINGS)
             })
         }
     }
@@ -1128,7 +1128,7 @@ internal object ControlPanelOverlay {
         }
     }
 
-    private fun showProfilesManagerDialog(host: MainActivity) {
+    internal fun showProfilesManagerDialog(host: MainActivity) {
         showSubSettingsDialog(host, "Profiles Manager") { content, _ ->
             val profiles = Profiles.list(host)
             val currentProfile = Profiles.current(host)
