@@ -37,7 +37,9 @@ import android.widget.Toast
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
@@ -63,6 +65,9 @@ object CustomMedia {
     private const val KEY_CLASSIC_WALL_TS = "classic_wall_ts"
     private const val KEY_SAF_WALLPAPER_URI = "saf_wallpaper_uri"
     private const val KEY_SAF_WALLPAPER_PERSISTABLE = "saf_wallpaper_persistable"
+    private const val MAX_DECODE_DIM = 2560
+    private const val MAX_DECODE_PIXELS = 4L * 1024L * 1024L
+    private const val MAX_ICO_BYTES = 4 * 1024 * 1024
 
     @Volatile
     private var cachedSafWall: Bitmap? = null
@@ -2057,26 +2062,153 @@ object CustomMedia {
 
     @JvmStatic
     fun decodeImageOrIcoFromUri(c: Context?, uri: Uri?, maxW: Int, maxH: Int): Bitmap? {
-        if (c == null || uri == null) return null
-        return try {
-            c.contentResolver.openInputStream(uri)?.use { input ->
-                val bytes = readStreamBytes(input, 20 * 1024 * 1024)
-                if (bytes == null || bytes.isEmpty()) return null
-                val ico = decodeIcoBytes(bytes)
-                if (ico != null) return ico
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= maxW && bounds.outHeight / (sample * 2) >= maxH) {
-                    sample *= 2
-                }
-                val opts = BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        if (c == null || uri == null || maxW <= 0 || maxH <= 0) return null
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            val stream = c.contentResolver.openInputStream(uri) ?: return null
+            stream.use { s ->
+                BitmapFactory.decodeStream(s, null, bounds)
             }
-        } catch (_: Throwable) {
+        } catch (_: SecurityException) {
+            return null
+        } catch (_: FileNotFoundException) {
+            return null
+        } catch (_: IOException) {
+            return null
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val sample = calculateSafeSampleSize(bounds.outWidth, bounds.outHeight, maxW, maxH)
+            var decoded: Bitmap? = null
+            var hitOom = false
+            try {
+                decoded = decodeStreamWithSample(c, uri, sample)
+            } catch (_: OutOfMemoryError) {
+                hitOom = true
+            } catch (_: SecurityException) {
+                return null
+            } catch (_: FileNotFoundException) {
+                return null
+            } catch (_: IOException) {
+                return null
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+
+            if (hitOom) {
+                val retrySample = (sample.toLong() * 2L).coerceAtMost(1L shl 30).toInt()
+                if (retrySample <= sample) return null
+                decoded = try {
+                    decodeStreamWithSample(c, uri, retrySample)
+                } catch (_: OutOfMemoryError) {
+                    return null
+                } catch (_: SecurityException) {
+                    return null
+                } catch (_: FileNotFoundException) {
+                    return null
+                } catch (_: IOException) {
+                    return null
+                } catch (_: IllegalArgumentException) {
+                    return null
+                }
+            }
+
+            if (decoded == null) return null
+            if (!isDecodedBitmapValid(decoded)) {
+                if (!decoded.isRecycled) decoded.recycle()
+                return null
+            }
+            return decoded
+        }
+
+        return decodeIcoFromUri(c, uri)
+    }
+
+    private fun decodeStreamWithSample(c: Context, uri: Uri, sample: Int): Bitmap? {
+        val stream = c.contentResolver.openInputStream(uri) ?: return null
+        return stream.use { s ->
+            val opts = BitmapFactory.Options().apply {
+                inJustDecodeBounds = false
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeStream(s, null, opts)
+        }
+    }
+
+    private fun calculateSafeSampleSize(srcW: Int, srcH: Int, reqW: Int, reqH: Int): Int {
+        var sample = 1L
+        val targetW = reqW.toLong().coerceAtLeast(1L)
+        val targetH = reqH.toLong().coerceAtLeast(1L)
+        val w = srcW.toLong()
+        val h = srcH.toLong()
+        val maxSample = 1L shl 30
+
+        while (sample < maxSample &&
+            (w / (sample * 2L)) >= targetW &&
+            (h / (sample * 2L)) >= targetH
+        ) {
+            sample *= 2L
+        }
+
+        while (sample < maxSample) {
+            val estW = (w + sample - 1L) / sample
+            val estH = (h + sample - 1L) / sample
+            if (estW <= MAX_DECODE_DIM && estH <= MAX_DECODE_DIM && estW * estH <= MAX_DECODE_PIXELS) {
+                break
+            }
+            sample *= 2L
+        }
+
+        return sample.toInt()
+    }
+
+    private fun isDecodedBitmapValid(bmp: Bitmap?): Boolean {
+        if (bmp == null || bmp.isRecycled) return false
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return false
+        if (w > MAX_DECODE_DIM || h > MAX_DECODE_DIM) return false
+        return w.toLong() * h.toLong() <= MAX_DECODE_PIXELS
+    }
+
+    private fun decodeIcoFromUri(c: Context, uri: Uri): Bitmap? {
+        return try {
+            val stream = c.contentResolver.openInputStream(uri) ?: return null
+            stream.use { s ->
+                val header = ByteArray(6)
+                var headerRead = 0
+                while (headerRead < header.size) {
+                    val r = s.read(header, headerRead, header.size - headerRead)
+                    if (r <= 0) return null
+                    headerRead += r
+                }
+                val hbuf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                val reserved = hbuf.getShort(0).toInt() and 0xFFFF
+                val type = hbuf.getShort(2).toInt() and 0xFFFF
+                val count = hbuf.getShort(4).toInt() and 0xFFFF
+                if (reserved != 0 || (type != 1 && type != 2) || count <= 0 || count > 256) {
+                    return null
+                }
+                val rest = readStreamBytes(s, MAX_ICO_BYTES - header.size) ?: return null
+                if (rest.isEmpty()) return null
+                val combined = ByteArray(header.size + rest.size)
+                System.arraycopy(header, 0, combined, 0, header.size)
+                System.arraycopy(rest, 0, combined, header.size, rest.size)
+                decodeIcoBytes(combined)
+            }
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: FileNotFoundException) {
+            null
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
     }
@@ -2116,17 +2248,27 @@ object CustomMedia {
     }
 
     private fun readStreamBytes(input: InputStream, maxBytes: Int): ByteArray? {
+        if (maxBytes < 0) return null
         val bos = ByteArrayOutputStream()
         val buf = ByteArray(16384)
-        var total = 0
-        while (true) {
-            val r = input.read(buf)
-            if (r <= 0) break
-            total += r
-            if (total > maxBytes) break
-            bos.write(buf, 0, r)
+        var total = 0L
+        val limit = maxBytes.toLong()
+        return try {
+            while (true) {
+                val remaining = limit - total
+                val toRead = minOf(buf.size.toLong(), remaining + 1L).toInt()
+                val r = input.read(buf, 0, toRead)
+                if (r <= 0) break
+                if (r.toLong() > remaining) {
+                    return null
+                }
+                bos.write(buf, 0, r)
+                total += r.toLong()
+            }
+            if (total == 0L) ByteArray(0) else bos.toByteArray()
+        } catch (_: IOException) {
+            null
         }
-        return bos.toByteArray()
     }
 
     /**
@@ -2156,7 +2298,7 @@ object CustomMedia {
             val bpp = buf.getShort(dirPos + 6).toInt() and 0xFFFF
             val bytesInRes = buf.getInt(dirPos + 8)
             val imgOffset = buf.getInt(dirPos + 12)
-            if (imgOffset < 0 || bytesInRes <= 0 || imgOffset + bytesInRes > data.size) continue
+            if (imgOffset < 0 || imgOffset > data.size || bytesInRes <= 0 || bytesInRes > data.size - imgOffset) continue
             val score = w * h * maxOf(1, bpp)
             if (score > bestScore) {
                 bestScore = score
@@ -2171,7 +2313,7 @@ object CustomMedia {
 
         if (bestSize < 40) return null
         val hdrSize = buf.getInt(bestOffset)
-        if (hdrSize < 40 || bestOffset + hdrSize > data.size) return null
+        if (hdrSize < 40 || hdrSize > data.size - bestOffset) return null
         val width = buf.getInt(bestOffset + 4)
         val heightTotal = buf.getInt(bestOffset + 8)
         val height = Math.abs(heightTotal) / 2
