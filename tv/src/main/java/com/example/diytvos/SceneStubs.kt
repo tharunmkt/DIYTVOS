@@ -82,15 +82,6 @@ object AppUpdater {
     @JvmStatic fun checkAutoUpdateIfNeeded(context: Context) {}
 }
 
-object RecentAppsOverlay {
-    @JvmStatic fun dismiss() {}
-    @JvmStatic fun showInActivity(context: Context) {}
-    @JvmStatic fun clearCaches() {}
-    @JvmStatic fun recordAppUsed(context: Context, pkg: String?) {}
-    @JvmStatic fun markPackagesCleaned(context: Context, apps: Any?, arg: Any?) {}
-    @JvmStatic fun isShowing(): Boolean = false
-}
-
 object AdbWifi {
     @JvmStatic fun dismissPairingOverlay() {}
 }

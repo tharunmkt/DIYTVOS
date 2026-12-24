@@ -993,13 +993,13 @@ class PowerService : AccessibilityService() {
                     lastForegroundAppPackage = fgPkg
                     if (fgPkg != packageName) {
                         lastExternalForegroundPackage = fgPkg
+                        RecentAppsOverlay.recordAppUsed(this, fgPkg)
                     }
                 }
                 val isGame = isGameOrEmulatorPackage(this, fgPkg)
                 foregroundIsGame = isGame
                 setKeyFilteringEnabled(!isGame)
             }
-            RecentAppsOverlay.recordAppUsed(this, fgPkg)
             MediaWatchService.pollActiveSessionsAsync(this)
 
             if (isCaffeineEnabled(this) &&

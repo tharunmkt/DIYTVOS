@@ -5494,24 +5494,11 @@ class MainActivity : Activity() {
     }
 
     internal fun noteLaunched(pkg: String?) {
-        if (pkg.isNullOrEmpty() || pkg == packageName) return
         RecentAppsOverlay.recordAppUsed(this, pkg)
-        val raw = getSharedPreferences("clean", MODE_PRIVATE).getString("recent", "") ?: ""
-        val l = ArrayList(raw.split(","))
-        l.remove(pkg)
-        l.remove("")
-        l.add(0, pkg)
-        while (l.size > 12) l.removeAt(l.size - 1)
-        getSharedPreferences("clean", MODE_PRIVATE).edit().putString("recent", TextUtils.join(",", l)).apply()
     }
 
     internal fun recentApps(): List<String> {
-        val l = ArrayList<String>()
-        val raw = getSharedPreferences("clean", MODE_PRIVATE).getString("recent", "") ?: ""
-        for (p in raw.split(",")) {
-            if (p.isNotEmpty() && Suggestions.installed(this, p)) l.add(p)
-        }
-        return l
+        return RecentAppsOverlay.getInstalledRecentPackages(this)
     }
 
     internal fun cleanMemory() {
