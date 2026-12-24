@@ -1477,11 +1477,7 @@ internal object ControlPanelOverlay {
                     populate.run()
                 }),
                 Pair("Open Android System Accessibility Settings", Runnable {
-                    try {
-                        host.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (_: Exception) {
-                        host.toast("Settings opened")
-                    }
+                    startSettingsIntent(host, android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
                 })
             )
 
