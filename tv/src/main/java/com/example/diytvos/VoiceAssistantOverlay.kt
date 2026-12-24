@@ -87,6 +87,19 @@ object VoiceAssistantOverlay {
         }
 
         val density = host.resources.displayMetrics.density
+        val highContrastTheme = AdaptiveLayoutEngine.isHighContrast(host)
+        val reducedMotion = AdaptiveLayoutEngine.isReducedMotion(host)
+        val btnCornerRadius = 12f * density
+
+        fun applyFocusScale(v: View, targetScale: Float) {
+            if (reducedMotion) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+            } else {
+                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(150).start()
+            }
+        }
 
         val root = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
@@ -94,8 +107,13 @@ object VoiceAssistantOverlay {
             setPadding((40 * density).toInt(), (32 * density).toInt(), (40 * density).toInt(), (32 * density).toInt())
             val bg = GradientDrawable().apply {
                 cornerRadius = 28f * density
-                setColor(Color.argb(245, 15, 23, 42))
-                setStroke((1.5f * density).toInt(), Color.argb(80, 59, 130, 246))
+                if (highContrastTheme) {
+                    setColor(Color.BLACK)
+                    setStroke((2f * density).toInt().coerceAtLeast(1), Color.WHITE)
+                } else {
+                    setColor(Color.argb(245, 15, 23, 42))
+                    setStroke((1.5f * density).toInt(), Color.argb(80, 59, 130, 246))
+                }
             }
             background = bg
             isFocusable = true
@@ -111,8 +129,8 @@ object VoiceAssistantOverlay {
 
         val statusTv = TextView(host).apply {
             text = "Listening via system speech engine..."
-            textSize = 18f
-            setTextColor(Color.argb(255, 147, 197, 253))
+            ControlPanelOverlay.applyScaledTextSp(this, 18f)
+            setTextColor(if (highContrastTheme) Color.WHITE else Color.argb(255, 147, 197, 253))
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
         }
@@ -120,7 +138,7 @@ object VoiceAssistantOverlay {
 
         val transcriptTv = TextView(host).apply {
             text = initialQuery ?: "Speak a command (e.g., \"Open YouTube\", \"Go Home\", \"Find action movies\")"
-            textSize = 15f
+            ControlPanelOverlay.applyScaledTextSp(this, 15f)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, (12 * density).toInt(), 0, (16 * density).toInt())
@@ -132,64 +150,73 @@ object VoiceAssistantOverlay {
             gravity = Gravity.CENTER
         }
 
+        fun applyBtnVisual(v: View, hasFocus: Boolean) {
+            val b = v.background as? GradientDrawable
+            if (b != null) {
+                if (hasFocus) {
+                    b.setColor(if (highContrastTheme) Color.argb(235, 37, 99, 235) else Color.argb(210, 37, 99, 235))
+                    b.setStroke((2f * density).toInt().coerceAtLeast(1), if (highContrastTheme) Color.WHITE else Color.argb(255, 147, 197, 253))
+                    applyFocusScale(v, 1.04f)
+                } else {
+                    if (highContrastTheme) {
+                        b.setColor(Color.BLACK)
+                        b.setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.WHITE)
+                    } else {
+                        b.setColor(Color.argb(50, 255, 255, 255))
+                        b.setStroke(0, Color.TRANSPARENT)
+                    }
+                    applyFocusScale(v, 1f)
+                }
+            }
+            HighContrastFocus.applyViewForeground(v, btnCornerRadius, hasFocus)
+        }
+
         val retryBtn = TextView(host).apply {
             text = "Retry"
-            textSize = 14f
+            ControlPanelOverlay.applyScaledTextSp(this, 14f)
             setTextColor(Color.WHITE)
             setPadding((20 * density).toInt(), (10 * density).toInt(), (20 * density).toInt(), (10 * density).toInt())
             isFocusable = true
             isFocusableInTouchMode = true
 
             val btnBg = GradientDrawable().apply {
-                cornerRadius = 12f * density
-                setColor(Color.argb(50, 255, 255, 255))
+                cornerRadius = btnCornerRadius
+                if (highContrastTheme) {
+                    setColor(Color.BLACK)
+                    setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.WHITE)
+                } else {
+                    setColor(Color.argb(50, 255, 255, 255))
+                }
             }
             background = btnBg
 
             setOnFocusChangeListener { v, hasFocus ->
-                val b = v.background as? GradientDrawable
-                if (b != null) {
-                    if (hasFocus) {
-                        b.setColor(Color.argb(210, 37, 99, 235))
-                        b.setStroke((2f * density).toInt(), Color.argb(255, 147, 197, 253))
-                        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(150).start()
-                    } else {
-                        b.setColor(Color.argb(50, 255, 255, 255))
-                        b.setStroke(0, Color.TRANSPARENT)
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
-                    }
-                }
+                applyBtnVisual(v, hasFocus)
             }
         }
 
         val closeBtn = TextView(host).apply {
             text = "Cancel"
-            textSize = 14f
+            ControlPanelOverlay.applyScaledTextSp(this, 14f)
             setTextColor(Color.WHITE)
             setPadding((20 * density).toInt(), (10 * density).toInt(), (20 * density).toInt(), (10 * density).toInt())
             isFocusable = true
             isFocusableInTouchMode = true
 
             val btnBg = GradientDrawable().apply {
-                cornerRadius = 12f * density
-                setColor(Color.argb(50, 255, 255, 255))
+                cornerRadius = btnCornerRadius
+                if (highContrastTheme) {
+                    setColor(Color.BLACK)
+                    setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.WHITE)
+                } else {
+                    setColor(Color.argb(50, 255, 255, 255))
+                }
             }
             background = btnBg
 
             setOnClickListener { dismiss() }
             setOnFocusChangeListener { v, hasFocus ->
-                val b = v.background as? GradientDrawable
-                if (b != null) {
-                    if (hasFocus) {
-                        b.setColor(Color.argb(210, 37, 99, 235))
-                        b.setStroke((2f * density).toInt(), Color.argb(255, 147, 197, 253))
-                        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(150).start()
-                    } else {
-                        b.setColor(Color.argb(50, 255, 255, 255))
-                        b.setStroke(0, Color.TRANSPARENT)
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
-                    }
-                }
+                applyBtnVisual(v, hasFocus)
             }
         }
 
@@ -199,9 +226,19 @@ object VoiceAssistantOverlay {
         root.addView(actionRow)
 
         val container = FrameLayout(host).apply {
-            setBackgroundColor(Color.argb(160, 0, 0, 0))
+            setBackgroundColor(if (highContrastTheme) Color.argb(230, 0, 0, 0) else Color.argb(160, 0, 0, 0))
             addView(root, FrameLayout.LayoutParams((520 * density).toInt().coerceAtMost(host.screenW - 40), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             setOnClickListener { dismiss() }
+        }
+
+        fun applyMicScale(targetScale: Float, durationMs: Long) {
+            if (reducedMotion) {
+                micIcon.animate().cancel()
+                micIcon.scaleX = targetScale
+                micIcon.scaleY = targetScale
+            } else {
+                micIcon.animate().scaleX(targetScale).scaleY(targetScale).setDuration(durationMs).start()
+            }
         }
 
         fun startListening() {
@@ -234,7 +271,7 @@ object VoiceAssistantOverlay {
                     override fun onReadyForSpeech(params: Bundle?) {
                         if (!isSessionValid()) return
                         statusTv.text = "Listening..."
-                        micIcon.animate().scaleX(1.15f).scaleY(1.15f).setDuration(300).start()
+                        applyMicScale(1.15f, 300L)
                     }
 
                     override fun onBeginningOfSpeech() {
@@ -247,14 +284,14 @@ object VoiceAssistantOverlay {
                     override fun onEndOfSpeech() {
                         if (!isSessionValid()) return
                         statusTv.text = "Executing command..."
-                        micIcon.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
+                        applyMicScale(1f, 200L)
                     }
 
                     override fun onError(error: Int) {
                         if (!isSessionValid()) return
                         statusTv.text = "Could not hear command"
                         transcriptTv.text = "Tap Retry or speak again"
-                        micIcon.animate().scaleX(1f).scaleY(1f).setDuration(200).start()
+                        applyMicScale(1f, 200L)
                     }
 
                     override fun onResults(results: Bundle?) {
