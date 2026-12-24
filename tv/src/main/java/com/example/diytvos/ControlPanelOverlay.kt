@@ -538,7 +538,15 @@ internal object ControlPanelOverlay {
         val root = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
-            setBackgroundColor(Color.rgb(20, 25, 38))
+            if (AdaptiveLayoutEngine.isHighContrast(host)) {
+                val unit = host.resources.displayMetrics.density
+                background = GradientDrawable().apply {
+                    setColor(Color.BLACK)
+                    setStroke((2f * unit).toInt().coerceAtLeast(1), Color.WHITE)
+                }
+            } else {
+                setBackgroundColor(Color.rgb(20, 25, 38))
+            }
             isFocusable = true
             isFocusableInTouchMode = true
         }
@@ -642,9 +650,12 @@ internal object ControlPanelOverlay {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 32, 40, 32)
             val rootBg = GradientDrawable().apply {
-                cornerRadius = 24f * host.resources.displayMetrics.density
-                setColor(Color.argb(245, 15, 23, 42))
-                setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
+                applyDialogSurfaceStyle(
+                    host,
+                    this,
+                    Color.rgb(15, 23, 42),
+                    24f * host.resources.displayMetrics.density
+                )
             }
             background = rootBg
             isFocusable = true
@@ -823,10 +834,12 @@ internal object ControlPanelOverlay {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 32, 40, 32)
             val rootBg = GradientDrawable().apply {
-                cornerRadius = 24f * host.resources.displayMetrics.density
-                val baseColor = host.themeSurfaceColorInt()
-                setColor(Color.argb(245, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)))
-                setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
+                applyDialogSurfaceStyle(
+                    host,
+                    this,
+                    host.themeSurfaceColorInt(),
+                    24f * host.resources.displayMetrics.density
+                )
             }
             background = rootBg
             isFocusable = true
@@ -2487,15 +2500,17 @@ internal object ControlPanelOverlay {
     private fun showSubSettingsDialog(host: MainActivity, subTitle: String, builder: (LinearLayout, Runnable) -> Unit) {
         dismissPersonalizationHub()
 
+        val rootBg = GradientDrawable().apply {
+            applyDialogSurfaceStyle(
+                host,
+                this,
+                host.themeSurfaceColorInt(),
+                24f * host.resources.displayMetrics.density
+            )
+        }
         val root = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 32, 40, 32)
-            val rootBg = GradientDrawable().apply {
-                cornerRadius = 24f * host.resources.displayMetrics.density
-                val baseColor = host.themeSurfaceColorInt()
-                setColor(Color.argb(245, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)))
-                setStroke((1f * host.resources.displayMetrics.density).toInt(), Color.argb(60, 255, 255, 255))
-            }
             background = rootBg
             isFocusable = true
             isFocusableInTouchMode = true
@@ -2533,6 +2548,12 @@ internal object ControlPanelOverlay {
                 }
                 val focusedLabel = (previouslyFocused as? TextView)?.text?.toString()
 
+                applyDialogSurfaceStyle(
+                    host,
+                    rootBg,
+                    host.themeSurfaceColorInt(),
+                    24f * host.resources.displayMetrics.density
+                )
                 applyScaledTextSp(title, 20f)
                 content.removeAllViews()
                 content.addView(title)
@@ -2599,9 +2620,13 @@ internal object ControlPanelOverlay {
             isFocusableInTouchMode = action != null
 
             val unit = host.resources.displayMetrics.density
+            val hcTheme = AdaptiveLayoutEngine.isHighContrast(host)
             val bgDrawable = GradientDrawable().apply {
                 cornerRadius = 12f * unit
                 setColor(if (action != null) Color.argb(45, 255, 255, 255) else Color.argb(20, 255, 255, 255))
+                if (action != null && hcTheme) {
+                    setStroke((1f * unit).toInt().coerceAtLeast(1), Color.WHITE)
+                }
             }
             background = bgDrawable
 
@@ -2644,7 +2669,11 @@ internal object ControlPanelOverlay {
                             }
                         } else {
                             bg.setColor(Color.argb(45, 255, 255, 255))
-                            bg.setStroke(0, Color.TRANSPARENT)
+                            if (AdaptiveLayoutEngine.isHighContrast(host)) {
+                                bg.setStroke((1f * unit).toInt().coerceAtLeast(1), Color.WHITE)
+                            } else {
+                                bg.setStroke(0, Color.TRANSPARENT)
+                            }
                             applyFocusScale(host, v, 1f)
                         }
                     }
@@ -2655,6 +2684,30 @@ internal object ControlPanelOverlay {
             topMargin = 8
         }
         parent.addView(btn, lp)
+    }
+
+    private fun applyDialogSurfaceStyle(
+        host: MainActivity,
+        bg: GradientDrawable,
+        normalBaseColor: Int,
+        cornerRadiusPx: Float
+    ) {
+        val density = host.resources.displayMetrics.density
+        bg.cornerRadius = cornerRadiusPx
+        if (AdaptiveLayoutEngine.isHighContrast(host)) {
+            bg.setColor(Color.BLACK)
+            bg.setStroke((2f * density).toInt().coerceAtLeast(1), Color.WHITE)
+        } else {
+            bg.setColor(
+                Color.argb(
+                    245,
+                    Color.red(normalBaseColor),
+                    Color.green(normalBaseColor),
+                    Color.blue(normalBaseColor)
+                )
+            )
+            bg.setStroke((1f * density).toInt().coerceAtLeast(1), Color.argb(60, 255, 255, 255))
+        }
     }
 
     private fun applyFocusScale(host: Context, v: View, targetScale: Float) {

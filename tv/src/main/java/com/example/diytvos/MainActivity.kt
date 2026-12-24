@@ -1318,11 +1318,16 @@ class MainActivity : Activity() {
         }
     }
 
-    internal fun themeSurfaceColorInt(themeMode: String = getThemeMode()): Int = when (themeMode) {
-        "Midnight Blue" -> 0xFF090E1A.toInt()
-        "Deep Obsidian" -> 0xFF050507.toInt()
-        "Classic TV" -> 0xFF141821.toInt()
-        else -> 0xFF0F172A.toInt() // Dark Slate
+    internal fun themeSurfaceColorInt(themeMode: String = getThemeMode()): Int {
+        if (AdaptiveLayoutEngine.isHighContrast(this)) {
+            return Color.BLACK
+        }
+        return when (themeMode) {
+            "Midnight Blue" -> 0xFF090E1A.toInt()
+            "Deep Obsidian" -> 0xFF050507.toInt()
+            "Classic TV" -> 0xFF141821.toInt()
+            else -> 0xFF0F172A.toInt() // Dark Slate
+        }
     }
 
     internal fun classifyAppCategory(app: AppEntry): String {
