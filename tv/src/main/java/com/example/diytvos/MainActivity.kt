@@ -1067,7 +1067,14 @@ class MainActivity : Activity() {
         cwxBtn.setOnFocusChangeListener { v, has ->
             cwxBtn.background = if (has) cwxLit else cwxGlass
             cwxBtn.setImageBitmap(Glyphs.get("cloud", dp(19), if (has) 0xFF111114.toInt() else Color.WHITE))
-            v.animate().scaleX(if (has) 1.12f else 1f).scaleY(if (has) 1.12f else 1f).setDuration(200).setInterpolator(LIFT).start()
+            val targetScale = if (has) 1.12f else 1f
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+            } else {
+                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(200).setInterpolator(LIFT).start()
+            }
             if (has) onClassicNonAppFocused()
         }
         cwxBtn.setOnClickListener { showWeather() }
@@ -1089,7 +1096,14 @@ class MainActivity : Activity() {
         refreshButton.setOnFocusChangeListener { v, has ->
             refreshButton.background = if (has) rfLit else rfGlass
             refreshButton.setImageBitmap(Glyphs.get("refresh", dp(20), if (has) 0xFF111114.toInt() else Color.WHITE))
-            v.animate().scaleX(if (has) 1.12f else 1f).scaleY(if (has) 1.12f else 1f).setDuration(200).setInterpolator(LIFT).start()
+            val targetScale = if (has) 1.12f else 1f
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+            } else {
+                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(200).setInterpolator(LIFT).start()
+            }
             if (has) onClassicNonAppFocused()
         }
         refreshButton.setOnClickListener { refreshAll() }
@@ -1112,7 +1126,14 @@ class MainActivity : Activity() {
         sBtn.setOnFocusChangeListener { v, has ->
             sBtn.background = if (has) seLit else seGlass
             sBtn.setImageBitmap(Glyphs.get("search", dp(20), if (has) 0xFF111114.toInt() else Color.WHITE))
-            v.animate().scaleX(if (has) 1.12f else 1f).scaleY(if (has) 1.12f else 1f).setDuration(200).setInterpolator(LIFT).start()
+            val targetScale = if (has) 1.12f else 1f
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+            } else {
+                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(200).setInterpolator(LIFT).start()
+            }
             if (has) onClassicNonAppFocused()
         }
         sBtn.setOnClickListener { showSearch(null) }
@@ -1135,7 +1156,14 @@ class MainActivity : Activity() {
         ccButton.setOnFocusChangeListener { v, has ->
             ccButton.background = if (has) ccLit else ccGlass
             ccButton.setImageBitmap(Glyphs.get("controls", dp(20), if (has) 0xFF111114.toInt() else Color.WHITE))
-            v.animate().scaleX(if (has) 1.12f else 1f).scaleY(if (has) 1.12f else 1f).setDuration(200).setInterpolator(LIFT).start()
+            val targetScale = if (has) 1.12f else 1f
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+            } else {
+                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(200).setInterpolator(LIFT).start()
+            }
             if (has) onClassicNonAppFocused()
         }
         ccButton.setOnClickListener { showControlCenter() }
@@ -1163,8 +1191,15 @@ class MainActivity : Activity() {
         avRing.setStroke(dp(2), Color.WHITE)
         avatar.setOnFocusChangeListener { v, has ->
             avatar.foreground = if (has) avRing else null
-            v.animate().withLayer().scaleX(if (has) 1.14f else 1f).scaleY(if (has) 1.14f else 1f)
-                .setDuration(180).setInterpolator(LIFT).start()
+            val targetScale = if (has) 1.14f else 1f
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+            } else {
+                v.animate().withLayer().scaleX(targetScale).scaleY(targetScale)
+                    .setDuration(180).setInterpolator(LIFT).start()
+            }
             if (has) onClassicNonAppFocused()
         }
         avatar.setOnClickListener { showProfilePicker(false) }
@@ -1192,8 +1227,17 @@ class MainActivity : Activity() {
                 v.alpha = 1f
                 onClassicNonAppFocused()
             }
-            v.animate().scaleX(if (has) 1.05f else 1f).scaleY(if (has) 1.05f else 1f).translationZ(if (has) dp(10).toFloat() else 0f)
-                .setDuration(200).setInterpolator(LIFT).start()
+            val targetScale = if (has) 1.05f else 1f
+            val targetZ = if (has) dp(10).toFloat() else 0f
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+                v.translationZ = targetZ
+            } else {
+                v.animate().scaleX(targetScale).scaleY(targetScale).translationZ(targetZ)
+                    .setDuration(200).setInterpolator(LIFT).start()
+            }
         }
         weatherCard.pivotX = 0f
         weatherCard.pivotY = 0f
@@ -2296,8 +2340,14 @@ class MainActivity : Activity() {
                 if (has) focusedPinnedIdx = idx
                 cell.translationZ = if (has) dp(8).toFloat() else 0f
                 val targetScale = if (has) 1.08f else 1f
-                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(if (has) 160 else 120)
-                    .setInterpolator(if (has) LIFT else EASE).start()
+                if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                    v.animate().cancel()
+                    v.scaleX = targetScale
+                    v.scaleY = targetScale
+                } else {
+                    v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(if (has) 160 else 120)
+                        .setInterpolator(if (has) LIFT else EASE).start()
+                }
                 HighContrastFocus.applyViewForeground(v, pRadius, has)
                 label.alpha = if (has) 1f else 0.78f
             }
@@ -2412,7 +2462,9 @@ class MainActivity : Activity() {
         tile.setOnFocusChangeListener { v, has ->
             if (has) {
                 cell.translationZ = dp(10).toFloat()
-                if (moveIndex >= 0) {
+                if (moveIndex >= 0 || AdaptiveLayoutEngine.isReducedMotion(this)) {
+                    v.animate().cancel()
+                    label.animate().cancel()
                     v.scaleX = FOCUS_SCALE
                     v.scaleY = FOCUS_SCALE
                     label.alpha = 1f
@@ -2428,8 +2480,17 @@ class MainActivity : Activity() {
             } else {
                 cell.translationZ = 0f
                 stopSway(v)
-                v.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(EASE).start()
-                label.animate().alpha(0f).translationY(0f).setDuration(120).start()
+                if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                    v.animate().cancel()
+                    label.animate().cancel()
+                    v.scaleX = 1f
+                    v.scaleY = 1f
+                    label.alpha = 0f
+                    label.translationY = 0f
+                } else {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(EASE).start()
+                    label.animate().alpha(0f).translationY(0f).setDuration(120).start()
+                }
                 topSheen.alpha = 0f
                 HighContrastFocus.applyViewForeground(v, cardRadius, false)
             }
@@ -3311,7 +3372,14 @@ class MainActivity : Activity() {
         root.addView(switcher, lp)
         switcher.setOnFocusChangeListener { v, has ->
             styleTabs()
-            v.animate().scaleX(if (has) 1.08f else 1f).scaleY(if (has) 1.08f else 1f).setDuration(200).setInterpolator(LIFT).start()
+            val targetScale = if (has) 1.08f else 1f
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                v.animate().cancel()
+                v.scaleX = targetScale
+                v.scaleY = targetScale
+            } else {
+                v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(200).setInterpolator(LIFT).start()
+            }
             if (has) setHeroShown(!heroItems.isEmpty())
         }
         styleTabs()
@@ -4363,6 +4431,10 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- focus sway
 
     internal fun startSway(v: View, glare: View?) {
+        if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+            stopSway(swayView)
+            return
+        }
         if (moveIndex >= 0 || (!v.hasFocus() && !v.isFocused)) return
         stopSway(swayView)
         swayView = v
@@ -4386,7 +4458,13 @@ class MainActivity : Activity() {
         if (curAnim != null && (v == null || v === swayView)) {
             curAnim.cancel()
             sway = null
-            swayView?.animate()?.rotationX(0f)?.rotationY(0f)?.setDuration(160)?.start()
+            if (AdaptiveLayoutEngine.isReducedMotion(this)) {
+                swayView?.animate()?.cancel()
+                swayView?.rotationX = 0f
+                swayView?.rotationY = 0f
+            } else {
+                swayView?.animate()?.rotationX(0f)?.rotationY(0f)?.setDuration(160)?.start()
+            }
             swayView = null
         }
     }
@@ -5693,7 +5771,7 @@ class MainActivity : Activity() {
                 || avatarView?.isFocused == true
 
     internal fun refreshAll() {
-        if (::refreshButton.isInitialized) {
+        if (::refreshButton.isInitialized && !AdaptiveLayoutEngine.isReducedMotion(this)) {
             refreshButton.animate().rotationBy(360f).setDuration(600).setInterpolator(EASE).start()
         }
         Weather.refresh(this, true) { updateWeather() }
@@ -5956,13 +6034,15 @@ class MainActivity : Activity() {
         val v = tiles[index]
         v.scaleX = FOCUS_SCALE
         v.scaleY = FOCUS_SCALE
-        val anim = ObjectAnimator.ofFloat(v, "rotation", -2.2f, 2.2f)
-        anim.duration = 280L
-        anim.repeatCount = ValueAnimator.INFINITE
-        anim.repeatMode = ValueAnimator.REVERSE
-        anim.interpolator = EASE
-        anim.start()
-        wiggle = anim
+        if (!AdaptiveLayoutEngine.isReducedMotion(this)) {
+            val anim = ObjectAnimator.ofFloat(v, "rotation", -2.2f, 2.2f)
+            anim.duration = 280L
+            anim.repeatCount = ValueAnimator.INFINITE
+            anim.repeatMode = ValueAnimator.REVERSE
+            anim.interpolator = EASE
+            anim.start()
+            wiggle = anim
+        }
         toast(I18n.resourceString(this, R.string.message_use_d_pad_to_move_ok_when_done))
     }
 

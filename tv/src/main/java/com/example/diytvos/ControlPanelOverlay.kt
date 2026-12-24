@@ -417,11 +417,11 @@ internal object ControlPanelOverlay {
                         if (hasFocus) {
                             bg.setColor(Color.argb(210, 37, 99, 235))
                             bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
-                            v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(150).start()
+                            applyFocusScale(host, v, 1.04f)
                         } else {
                             bg.setColor(Color.argb(40, 255, 255, 255))
                             bg.setStroke(0, Color.TRANSPARENT)
-                            v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                            applyFocusScale(host, v, 1f)
                         }
                     }
                 }
@@ -727,11 +727,11 @@ internal object ControlPanelOverlay {
                                 if (hasFocus) {
                                     bg.setColor(Color.argb(210, 37, 99, 235))
                                     bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
-                                    v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(150).start()
+                                    applyFocusScale(host, v, 1.03f)
                                 } else {
                                     bg.setColor(Color.argb(45, 255, 255, 255))
                                     bg.setStroke(0, Color.TRANSPARENT)
-                                    v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                                    applyFocusScale(host, v, 1f)
                                 }
                             }
                         }
@@ -913,11 +913,11 @@ internal object ControlPanelOverlay {
                             if (hasFocus) {
                                 b.setColor(Color.argb(210, 37, 99, 235))
                                 b.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
-                                v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(150).start()
+                                applyFocusScale(host, v, 1.03f)
                             } else {
                                 b.setColor(Color.argb(45, 255, 255, 255))
                                 b.setStroke(0, Color.TRANSPARENT)
-                                v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                                applyFocusScale(host, v, 1f)
                             }
                         }
                     }
@@ -2603,7 +2603,7 @@ internal object ControlPanelOverlay {
                                 ((if (hc) HighContrastFocus.FOCUS_BORDER_DP else 2f) * unit).toInt(),
                                 if (hc) HighContrastFocus.FOCUS_BORDER_COLOR else Color.argb(255, 147, 197, 253)
                             )
-                            v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(150).start()
+                            applyFocusScale(host, v, 1.03f)
                             v.post {
                                 var curr: View? = v
                                 var parentSv: ScrollView? = null
@@ -2631,7 +2631,7 @@ internal object ControlPanelOverlay {
                         } else {
                             bg.setColor(Color.argb(45, 255, 255, 255))
                             bg.setStroke(0, Color.TRANSPARENT)
-                            v.animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                            applyFocusScale(host, v, 1f)
                         }
                     }
                 }
@@ -2641,6 +2641,16 @@ internal object ControlPanelOverlay {
             topMargin = 8
         }
         parent.addView(btn, lp)
+    }
+
+    private fun applyFocusScale(host: Context, v: View, targetScale: Float) {
+        if (AdaptiveLayoutEngine.isReducedMotion(host)) {
+            v.animate().cancel()
+            v.scaleX = targetScale
+            v.scaleY = targetScale
+        } else {
+            v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(150).start()
+        }
     }
 
     private fun addTogglePill(host: MainActivity, parent: LinearLayout, label: String, action: Runnable) {
