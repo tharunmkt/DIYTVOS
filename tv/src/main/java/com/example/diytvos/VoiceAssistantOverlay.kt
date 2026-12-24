@@ -21,13 +21,23 @@ import androidx.core.content.ContextCompat
 
 object VoiceAssistantOverlay {
 
+    const val REQ_RECORD_AUDIO = 101
+
     private var activeOverlay: View? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var currentSessionId: Long = 0L
 
+    @Volatile
+    private var pendingPermissionSessionId: Long = 0L
+
+    @Volatile
+    private var pendingInitialQuery: String? = null
+
     @JvmStatic
     fun dismiss() {
         currentSessionId++ // Invalidate any in-flight listener callbacks
+        pendingPermissionSessionId = 0L
+        pendingInitialQuery = null
         try {
             speechRecognizer?.stopListening()
         } catch (_: Exception) {}
@@ -61,10 +71,18 @@ object VoiceAssistantOverlay {
 
         val hasMicPermission = ContextCompat.checkSelfPermission(host, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!hasMicPermission) {
+            val reqGen = ++currentSessionId
+            pendingPermissionSessionId = reqGen
+            pendingInitialQuery = initialQuery
             host.toast("Microphone permission required for Voice Assistant")
             try {
-                host.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-            } catch (_: Exception) {}
+                host.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+            } catch (_: Exception) {
+                if (pendingPermissionSessionId == reqGen) {
+                    pendingPermissionSessionId = 0L
+                    pendingInitialQuery = null
+                }
+            }
             return
         }
 
@@ -196,6 +214,18 @@ object VoiceAssistantOverlay {
                     speechRecognizer = null
                 }
 
+                if (ContextCompat.checkSelfPermission(host, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    statusTv.text = "Microphone permission required"
+                    transcriptTv.text = "Grant microphone permission to use Voice Assistant."
+                    return
+                }
+
+                if (!SpeechRecognizer.isRecognitionAvailable(host)) {
+                    statusTv.text = "Voice recognition unavailable on this device."
+                    transcriptTv.text = "Install or enable a compatible speech recognition service."
+                    return
+                }
+
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(host)
 
                 speechRecognizer?.setRecognitionListener(object : RecognitionListener {
@@ -280,5 +310,35 @@ object VoiceAssistantOverlay {
         closeBtn.requestFocus()
 
         startListening()
+    }
+
+    @JvmStatic
+    fun onRequestPermissionsResult(
+        host: MainActivity,
+        requestCode: Int,
+        grantResults: IntArray
+    ): Boolean {
+        if (requestCode != REQ_RECORD_AUDIO) return false
+        val expectedGen = pendingPermissionSessionId
+        val savedQuery = pendingInitialQuery
+        pendingPermissionSessionId = 0L
+        pendingInitialQuery = null
+
+        if (expectedGen == 0L || expectedGen != currentSessionId || host.isFinishing || host.isDestroyed) {
+            return true
+        }
+
+        val callbackGranted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        val systemGranted = ContextCompat.checkSelfPermission(
+            host,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (callbackGranted && systemGranted) {
+            show(host, savedQuery)
+        } else {
+            host.toast("Microphone permission denied — Voice Assistant unavailable")
+        }
+        return true
     }
 }

@@ -28,6 +28,8 @@ object VoiceAssistantEngine {
     @Volatile
     private var ttsGeneration = 0L
     @Volatile
+    private var appliedTtsLang: String? = null
+    @Volatile
     private var pendingSpeech: String? = null
 
     fun isVoiceEnabled(c: Context): Boolean {
@@ -54,15 +56,56 @@ object VoiceAssistantEngine {
         c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_LANG, lang).apply()
     }
 
+    private fun resolveLocale(langTag: String): Locale {
+        val trimmed = langTag.trim()
+        if (trimmed.isEmpty()) return Locale.US
+        return try {
+            val loc = Locale.forLanguageTag(trimmed)
+            if (loc.language.isNullOrEmpty() || loc.language == "und") Locale.US else loc
+        } catch (_: Exception) {
+            Locale.US
+        }
+    }
+
+    private fun applyPreferredLanguage(engine: TextToSpeech, langTag: String): String? {
+        val target = resolveLocale(langTag)
+        return try {
+            val result = engine.setLanguage(target)
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val fallbackResult = engine.setLanguage(Locale.US)
+                if (fallbackResult != TextToSpeech.LANG_MISSING_DATA && fallbackResult != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    "en-US"
+                } else {
+                    null
+                }
+            } else {
+                target.toLanguageTag()
+            }
+        } catch (_: Exception) {
+            try {
+                val fallbackResult = engine.setLanguage(Locale.US)
+                if (fallbackResult != TextToSpeech.LANG_MISSING_DATA && fallbackResult != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    "en-US"
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
     fun initTts(c: Context) {
+        val appCtx = c.applicationContext ?: c
         val myGen: Long
         synchronized(ttsLock) {
             if (tts != null || ttsInitializing) return
             ttsInitializing = true
+            appliedTtsLang = null
             myGen = ++ttsGeneration
         }
         try {
-            val engine = TextToSpeech(c.applicationContext) { status ->
+            val engine = TextToSpeech(appCtx) { status ->
                 val queued: String?
                 val readyEngine: TextToSpeech?
                 val failedEngine: TextToSpeech?
@@ -80,6 +123,7 @@ object VoiceAssistantEngine {
                         failedEngine = null
                     } else {
                         ttsReady = false
+                        appliedTtsLang = null
                         pendingSpeech = null
                         failedEngine = tts
                         tts = null
@@ -91,8 +135,15 @@ object VoiceAssistantEngine {
                     try { failedEngine.stop() } catch (_: Exception) {}
                     try { failedEngine.shutdown() } catch (_: Exception) {}
                 } else if (readyEngine != null) {
-                    try { readyEngine.language = Locale.US } catch (_: Exception) {}
-                    if (!queued.isNullOrEmpty()) {
+                    val applied = applyPreferredLanguage(readyEngine, getVoiceLanguage(appCtx))
+                    var stillActive = false
+                    synchronized(ttsLock) {
+                        if (myGen == ttsGeneration && tts === readyEngine) {
+                            appliedTtsLang = applied
+                            stillActive = true
+                        }
+                    }
+                    if (stillActive && applied != null && !queued.isNullOrEmpty()) {
                         try {
                             readyEngine.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "diy_voice_id")
                         } catch (_: Exception) {}
@@ -117,6 +168,7 @@ object VoiceAssistantEngine {
                 if (myGen == ttsGeneration) {
                     ttsInitializing = false
                     ttsReady = false
+                    appliedTtsLang = null
                     pendingSpeech = null
                     tts = null
                 }
@@ -131,6 +183,7 @@ object VoiceAssistantEngine {
             pendingSpeech = null
             ttsReady = false
             ttsInitializing = false
+            appliedTtsLang = null
             engine = tts
             tts = null
         }
@@ -142,20 +195,40 @@ object VoiceAssistantEngine {
 
     fun speak(c: Context, text: String) {
         if (!isTtsEnabled(c)) return
+        val desiredLang = getVoiceLanguage(c)
         val engine: TextToSpeech?
+        val engineGen: Long
+        val needsLangUpdate: Boolean
         synchronized(ttsLock) {
             if (ttsReady && tts != null) {
                 engine = tts
+                engineGen = ttsGeneration
+                needsLangUpdate = desiredLang != appliedTtsLang
             } else {
                 // Single-slot overwrite keeps pending speech strictly bounded
                 pendingSpeech = text
                 engine = null
+                engineGen = 0L
+                needsLangUpdate = false
             }
         }
         if (engine != null) {
-            try {
-                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "diy_voice_id")
-            } catch (_: Exception) {}
+            if (needsLangUpdate) {
+                val applied = applyPreferredLanguage(engine, desiredLang)
+                synchronized(ttsLock) {
+                    if (engineGen == ttsGeneration && tts === engine) {
+                        appliedTtsLang = applied
+                    }
+                }
+            }
+            val canSpeak = synchronized(ttsLock) {
+                engineGen == ttsGeneration && tts === engine && ttsReady && appliedTtsLang != null
+            }
+            if (canSpeak) {
+                try {
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "diy_voice_id")
+                } catch (_: Exception) {}
+            }
         } else {
             initTts(c)
         }

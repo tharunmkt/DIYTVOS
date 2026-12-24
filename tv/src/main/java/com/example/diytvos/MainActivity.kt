@@ -851,6 +851,15 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        VoiceAssistantOverlay.onRequestPermissionsResult(this, requestCode, grantResults)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         if (activeInstance === this) activeInstance = null
