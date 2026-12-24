@@ -2457,6 +2457,24 @@ internal object ControlPanelOverlay {
         return null
     }
 
+    private fun findFocusableByLabel(view: View, label: String): View? {
+        if (view is TextView &&
+            view.isFocusable &&
+            view.visibility == View.VISIBLE &&
+            view.isEnabled &&
+            view.text?.toString() == label
+        ) {
+            return view
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findFocusableByLabel(view.getChildAt(i), label)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
     private fun showSubSettingsDialog(host: MainActivity, subTitle: String, builder: (LinearLayout, Runnable) -> Unit) {
         dismissPersonalizationHub()
 
@@ -2495,8 +2513,17 @@ internal object ControlPanelOverlay {
         }
         content.addView(title)
 
+        var initialized = false
+        var containerRef: FrameLayout? = null
         val populate = object : Runnable {
             override fun run() {
+                val previouslyFocused = if (initialized && content.isAttachedToWindow) {
+                    content.findFocus()
+                } else {
+                    null
+                }
+                val focusedLabel = (previouslyFocused as? TextView)?.text?.toString()
+
                 content.removeAllViews()
                 content.addView(title)
                 builder(content, this)
@@ -2504,6 +2531,32 @@ internal object ControlPanelOverlay {
                 addActionPill(host, content, "‹ Back to Personalization Hub", Runnable {
                     showPersonalizationHubDialog(host)
                 })
+
+                if (previouslyFocused != null) {
+                    val activeContainer = containerRef
+                    if (activeContainer != null &&
+                        personalizationOverlay === activeContainer &&
+                        content.isAttachedToWindow &&
+                        !host.isFinishing &&
+                        !host.isDestroyed
+                    ) {
+                        val target = (if (focusedLabel != null) findFocusableByLabel(content, focusedLabel) else null)
+                            ?: findFirstFocusable(content)
+                            ?: root
+                        content.post {
+                            if (personalizationOverlay === activeContainer &&
+                                target.isAttachedToWindow &&
+                                target.isFocusable &&
+                                target.isEnabled &&
+                                target.visibility == View.VISIBLE &&
+                                !host.isFinishing &&
+                                !host.isDestroyed
+                            ) {
+                                target.requestFocus()
+                            }
+                        }
+                    }
+                }
             }
         }
         populate.run()
@@ -2519,7 +2572,9 @@ internal object ControlPanelOverlay {
         }
 
         host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        containerRef = container
         personalizationOverlay = container
+        initialized = true
         val firstTarget = findFirstFocusable(content) ?: container
         firstTarget.requestFocus()
     }
