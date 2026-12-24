@@ -979,7 +979,7 @@ internal object ControlPanelOverlay {
             val widgets = listOf(
                 Triple("Dashboard Enabled", HomeDashboard.isEnabled(host), Runnable {
                     val next = !HomeDashboard.isEnabled(host)
-                    p.edit().putBoolean("enabled", next).apply()
+                    p.edit().putBoolean("dashboard_enabled", next).apply()
                     host.reload(null)
                     populate.run()
                 }),
