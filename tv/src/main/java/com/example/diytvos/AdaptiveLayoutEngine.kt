@@ -47,23 +47,23 @@ object AdaptiveLayoutEngine {
 
         when (preset) {
             LayoutPreset.CLASSIC -> {
-                hp.putBoolean("enabled", true)
+                hp.putBoolean("dashboard_enabled", true)
                 hp.putBoolean("widget_prayer", true)
                 hp.putBoolean("widget_weather", true)
                 Scenes.setDockRows(c, 1)
             }
             LayoutPreset.MINIMAL -> {
-                hp.putBoolean("enabled", false)
+                hp.putBoolean("dashboard_enabled", false)
                 Scenes.setDockRows(c, 1)
             }
             LayoutPreset.CINEMATIC -> {
-                hp.putBoolean("enabled", true)
+                hp.putBoolean("dashboard_enabled", true)
                 hp.putBoolean("widget_weather", false)
                 hp.putBoolean("widget_prayer", false)
                 Scenes.setDockRows(c, 1)
             }
             LayoutPreset.INFO_RICH -> {
-                hp.putBoolean("enabled", true)
+                hp.putBoolean("dashboard_enabled", true)
                 hp.putBoolean("widget_prayer", true)
                 hp.putBoolean("widget_football", true)
                 hp.putBoolean("widget_weather", true)
@@ -71,7 +71,7 @@ object AdaptiveLayoutEngine {
                 Scenes.setDockRows(c, 2)
             }
             LayoutPreset.PRODUCTIVITY -> {
-                hp.putBoolean("enabled", true)
+                hp.putBoolean("dashboard_enabled", true)
                 hp.putBoolean("widget_notes", true)
                 hp.putBoolean("widget_weather", true)
                 Scenes.setDockRows(c, 2)

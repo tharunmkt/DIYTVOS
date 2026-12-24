@@ -1,6 +1,7 @@
 package com.example.diytvos
 
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -245,7 +246,16 @@ object SystemIntelligenceEngine {
                     description = "Only ${storage.availStorageGb} GB remaining. Review installed applications to free up space.",
                     actionText = "Open Storage Settings",
                     action = Runnable {
-                        host.startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        try {
+                            host.startActivity(
+                                Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: ActivityNotFoundException) {
+                            openGeneralSettingsFallback(host)
+                        } catch (_: SecurityException) {
+                            openGeneralSettingsFallback(host)
+                        }
                     }
                 )
             )
@@ -334,12 +344,25 @@ object SystemIntelligenceEngine {
             IP Address: ${net.ipAddress}
 
             [LAUNCHER SUBSYSTEMS]
-            DIYTVOS Version: 1.0
+            DIYTVOS Version: ${BuildConfig.VERSION_NAME}
             Presentation Feature: $presentStatus
             Smart Home Engine: $smartHomeStatus
             Voice Assistant Engine: $voiceStatus
             Installed Apps Count: ${host.all.size}
             ==================================================
         """.trimIndent()
+    }
+
+    private fun openGeneralSettingsFallback(host: MainActivity) {
+        try {
+            host.startActivity(
+                Intent(Settings.ACTION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: ActivityNotFoundException) {
+            host.toast("Settings unavailable on this device")
+        } catch (_: SecurityException) {
+            host.toast("Settings unavailable on this device")
+        }
     }
 }
