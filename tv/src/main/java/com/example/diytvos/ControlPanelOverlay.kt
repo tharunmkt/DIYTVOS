@@ -1779,12 +1779,18 @@ internal object ControlPanelOverlay {
     private fun showAiSettingsDialog(host: MainActivity) {
         showSubSettingsDialog(host, "AI Intelligence 3.0 Settings") { content, populate ->
             val aiEn = AIEngine.isAiEnabled(host)
-            val provider = AIEngine.getProvider(host)
+            val savedProvider = AIEngine.getProvider(host)
+            val effectiveProvider = AIEngine.getEffectiveProvider()
+            val legacyCloudNote = if (savedProvider != effectiveProvider) {
+                "\nSaved legacy preference (${savedProvider.name}) is running locally."
+            } else {
+                ""
+            }
 
             val infoHeader = TextView(host).apply {
                 text = "AI Status: ${if (aiEn) "Active" else "Disabled"}\n" +
-                        "Active AI Provider: ${provider.name}\n" +
-                        "Offline-First Local NLU is active for 100% private, local launcher commands."
+                        "Active Engine: Local Deterministic (Offline-First)\n" +
+                        "Cloud AI providers are not configured in this build.$legacyCloudNote"
                 applyScaledTextSp(this, 13f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 12)
@@ -1796,14 +1802,8 @@ internal object ControlPanelOverlay {
                     AIEngine.setAiEnabled(host, !aiEn)
                     populate.run()
                 }),
-                Pair("Provider: ${provider.name} (Click to toggle Local / Cloud)", Runnable {
-                    val nextProvider = when (provider) {
-                        AIEngine.Provider.LOCAL_DETERMINISTIC -> AIEngine.Provider.GEMINI_CLOUD
-                        AIEngine.Provider.GEMINI_CLOUD -> AIEngine.Provider.OPENAI_CLOUD
-                        else -> AIEngine.Provider.LOCAL_DETERMINISTIC
-                    }
-                    AIEngine.setProvider(host, nextProvider)
-                    populate.run()
+                Pair("Provider: Local Only (Cloud AI unavailable)", Runnable {
+                    host.toast("Cloud AI providers are not configured in this build. Local deterministic processing is active.")
                 }),
                 Pair("🤖 Open Conversational AI Assistant", Runnable {
                     dismissPersonalizationHub()
