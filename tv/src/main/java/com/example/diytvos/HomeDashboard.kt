@@ -87,6 +87,7 @@ object HomeDashboard {
     private const val KEY_W_CALENDAR = "widget_calendar"
     private const val KEY_W_CLEANUP = "widget_cleanup"
     private const val KEY_WIDGET_ORDER = "widget_order"
+    private const val KEY_CONTEXTUAL_ORDER = "contextual_widget_order_enabled"
     private const val KEY_ALL_DEFAULT_V2 = "widgets_all_default_v2"
 
     const val WIDGET_PRAYER = "prayer"
@@ -110,6 +111,8 @@ object HomeDashboard {
 
     @Volatile
     private var sMovingWidgetId: String? = null
+    @Volatile
+    private var sLastRenderedOrder: List<String> = emptyList()
     private val sCleanupWidgetRefreshers = WeakHashMap<View, Runnable>()
 
     @JvmStatic
@@ -381,6 +384,66 @@ object HomeDashboard {
         getWidgetOrder(c).filter { isWidgetEnabledById(c, it) }
 
     @JvmStatic
+    fun isContextualOrderEnabled(c: Context): Boolean =
+        prefs(c).getBoolean(KEY_CONTEXTUAL_ORDER, false)
+
+    @JvmStatic
+    fun setContextualOrderEnabled(c: Context, en: Boolean) {
+        prefs(c).edit { putBoolean(KEY_CONTEXTUAL_ORDER, en) }
+    }
+
+    /**
+     * Returns the enabled widget order for display with optional, deterministic,
+     * offline-first contextual promotion. Never mutates [KEY_WIDGET_ORDER] or
+     * widget visibility, and bypasses reordering during manual move mode.
+     */
+    @JvmStatic
+    fun getEffectiveEnabledWidgetOrder(c: Context): List<String> {
+        val base = getEnabledWidgetOrder(c)
+        if (!isContextualOrderEnabled(c) || base.size <= 1 || isMovingWidget()) {
+            return base
+        }
+        return try {
+            val lowMemory = try {
+                SystemIntelligenceEngine.getMemoryInfo(c).isLowMemory
+            } catch (_: Exception) {
+                false
+            }
+            val lowStorage = if (lowMemory) {
+                false
+            } else {
+                try {
+                    SystemIntelligenceEngine.getStorageInfo().isLowStorage
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (lowMemory || lowStorage) {
+                return promoteByOne(base, WIDGET_CLEANUP)
+            }
+
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val candidates = when {
+                hour in 5..11 -> listOf(WIDGET_PRAYER, WIDGET_WEATHER, WIDGET_NEWS, WIDGET_CALENDAR)
+                hour in 12..17 -> return base
+                else -> listOf(WIDGET_RELEASES, WIDGET_CINEMAS, WIDGET_TOP_MEDIA, WIDGET_FOOTBALL, WIDGET_CRICKET)
+            }
+            val target = candidates.firstOrNull { it in base } ?: return base
+            promoteByOne(base, target)
+        } catch (_: Exception) {
+            base
+        }
+    }
+
+    private fun promoteByOne(order: List<String>, widgetId: String): List<String> {
+        val idx = order.indexOf(widgetId)
+        if (idx <= 0) return order
+        val result = ArrayList(order)
+        Collections.swap(result, idx, idx - 1)
+        return result
+    }
+
+    @JvmStatic
     fun isWidgetEnabledById(c: Context, id: String?): Boolean = when (id) {
         WIDGET_PRAYER -> isWidgetPrayerEnabled(c)
         WIDGET_FOOTBALL -> isWidgetFootballEnabled(c)
@@ -496,7 +559,7 @@ object HomeDashboard {
         if (sceneHome != null && Scenes.isScenesLook(host)) {
             sceneHome.refreshDashboard()
             if (focusWidgetId != null) {
-                val en = getEnabledWidgetOrder(host)
+                val en = sLastRenderedOrder
                 val idx = en.indexOf(focusWidgetId)
                 if (idx >= 0 && idx < sceneHome.dashboardCards.size) {
                     sceneHome.dashboardCards[idx].requestFocus()
@@ -505,7 +568,7 @@ object HomeDashboard {
         } else {
             host.refreshClassicDashboard()
             if (focusWidgetId != null) {
-                val en = getEnabledWidgetOrder(host)
+                val en = sLastRenderedOrder
                 val idx = en.indexOf(focusWidgetId)
                 if (idx >= 0 && idx < host.classicDashboardCards.size) {
                     host.classicDashboardCards[idx].requestFocus()
@@ -1557,7 +1620,8 @@ object HomeDashboard {
         }
 
         val cards = ArrayList<View>()
-        val enabledIds = getEnabledWidgetOrder(host)
+        val renderedIds = ArrayList<String>()
+        val enabledIds = getEffectiveEnabledWidgetOrder(host)
         for (wid in enabledIds) {
             val card = createWidgetCardById(host, wid, nav) ?: continue
             card.isLongClickable = true
@@ -1585,7 +1649,9 @@ object HomeDashboard {
                 }
             }
             cards.add(card)
+            renderedIds.add(wid)
         }
+        sLastRenderedOrder = renderedIds
         if (outCards != null) {
             outCards.clear()
             outCards.addAll(cards)

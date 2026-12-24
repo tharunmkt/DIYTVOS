@@ -1024,6 +1024,12 @@ internal object ControlPanelOverlay {
                     p.edit().putBoolean("widget_notes", next).apply()
                     host.reload(null)
                     populate.run()
+                }),
+                Triple("Contextual Widget Order", HomeDashboard.isContextualOrderEnabled(host), Runnable {
+                    val next = !HomeDashboard.isContextualOrderEnabled(host)
+                    HomeDashboard.setContextualOrderEnabled(host, next)
+                    host.reload(null)
+                    populate.run()
                 })
             )
 
