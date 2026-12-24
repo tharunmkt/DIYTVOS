@@ -181,13 +181,15 @@ object SystemIntelligenceEngine {
         val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         var connType = "Disconnected"
         var isConn = false
+        var hasValidatedInternet = false
 
         if (cm != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val activeNet = cm.activeNetwork
-                val caps = cm.getNetworkCapabilities(activeNet)
+                val caps = if (activeNet != null) cm.getNetworkCapabilities(activeNet) else null
                 if (caps != null) {
                     isConn = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    hasValidatedInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                     connType = when {
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
@@ -200,6 +202,7 @@ object SystemIntelligenceEngine {
                 val activeInfo = cm.activeNetworkInfo
                 if (activeInfo != null && activeInfo.isConnected) {
                     isConn = true
+                    hasValidatedInternet = true
                     @Suppress("DEPRECATION")
                     connType = when (activeInfo.type) {
                         ConnectivityManager.TYPE_WIFI -> "Wi-Fi"
@@ -229,7 +232,7 @@ object SystemIntelligenceEngine {
             connectionType = connType,
             isConnected = isConn,
             ipAddress = ip,
-            hasInternetAccess = isConn
+            hasInternetAccess = hasValidatedInternet
         )
         networkCache = TimedCache(status, now)
         return status
