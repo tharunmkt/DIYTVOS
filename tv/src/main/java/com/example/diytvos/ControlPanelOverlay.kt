@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import java.io.File
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -32,6 +33,18 @@ import kotlin.math.max
 internal object ControlPanelOverlay {
 
     const val ACTION_INPUTS = "inputs"
+
+    internal fun textScaleFactor(c: Context): Float {
+        val raw = AdaptiveLayoutEngine.getTextScaleFactor(c)
+        return if (raw.isFinite()) raw.coerceIn(1.0f, 1.3f) else 1.0f
+    }
+
+    internal fun applyScaledTextSp(tv: TextView, baseSp: Float) {
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * textScaleFactor(tv.context))
+    }
+
+    internal fun scaledTextUnits(c: Context, baseUnits: Float): Float =
+        baseUnits * textScaleFactor(c)
 
     @JvmStatic
     fun isWifiEnabled(context: Context): Boolean {
@@ -394,7 +407,7 @@ internal object ControlPanelOverlay {
             val tv = TextView(host).apply {
                 id = View.generateViewId()
                 text = label
-                textSize = 15f
+                applyScaledTextSp(this, 15f)
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(16, 22, 16, 22)
@@ -532,7 +545,7 @@ internal object ControlPanelOverlay {
 
         val title = TextView(host).apply {
             text = host.getString(R.string.text_inputs).uppercase()
-            textSize = 22f
+            applyScaledTextSp(this, 22f)
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, 20)
         }
@@ -542,7 +555,7 @@ internal object ControlPanelOverlay {
         for (input in inputs) {
             val item = TextView(host).apply {
                 text = "${Inputs.glyph(input).uppercase()}   ${input.label}"
-                textSize = 18f
+                applyScaledTextSp(this, 18f)
                 setTextColor(Color.WHITE)
                 setPadding(20, 18, 20, 18)
                 isFocusable = true
@@ -652,7 +665,7 @@ internal object ControlPanelOverlay {
 
         val title = TextView(host).apply {
             text = "PRESENTATION SETTINGS"
-            textSize = 20f
+            applyScaledTextSp(this, 20f)
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, 16)
             setTypeface(null, Typeface.BOLD)
@@ -706,7 +719,7 @@ internal object ControlPanelOverlay {
             for ((label, action) in options) {
                 val btn = TextView(host).apply {
                     text = label
-                    textSize = 15f
+                    applyScaledTextSp(this, 15f)
                     setTextColor(Color.WHITE)
                     setPadding(22, 16, 22, 16)
                     isFocusable = action != null
@@ -760,7 +773,7 @@ internal object ControlPanelOverlay {
 
                         val qrLabel = TextView(host).apply {
                             text = "Scan QR code with phone/laptop browser to manage slides & playlist"
-                            textSize = 12f
+                            applyScaledTextSp(this, 12f)
                             setTextColor(Color.LTGRAY)
                             gravity = Gravity.CENTER
                         }
@@ -834,7 +847,7 @@ internal object ControlPanelOverlay {
 
         val title = TextView(host).apply {
             text = "PERSONALIZATION HUB"
-            textSize = 20f
+            applyScaledTextSp(this, 20f)
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, 16)
             setTypeface(null, Typeface.BOLD)
@@ -894,13 +907,13 @@ internal object ControlPanelOverlay {
 
                     val tvTitle = TextView(host).apply {
                         text = catTitle
-                        textSize = 15f
+                        applyScaledTextSp(this, 15f)
                         setTextColor(Color.WHITE)
                         setTypeface(null, Typeface.BOLD)
                     }
                     val tvSub = TextView(host).apply {
                         text = catSub
-                        textSize = 12f
+                        applyScaledTextSp(this, 12f)
                         setTextColor(Color.LTGRAY)
                     }
                     addView(tvTitle)
@@ -1095,7 +1108,7 @@ internal object ControlPanelOverlay {
         showSubSettingsDialog(host, "App Icon Customizer") { content, populate ->
             val info = TextView(host).apply {
                 text = "Custom app icons can be set for individual apps by long-pressing or via custom media manager."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.LTGRAY)
                 setPadding(0, 0, 0, 12)
             }
@@ -1114,7 +1127,7 @@ internal object ControlPanelOverlay {
             val hiddenSet = sp.getStringSet(MainActivity.PREF_HIDDEN, emptySet()) ?: emptySet()
             val info = TextView(host).apply {
                 text = "Hidden Apps count: ${hiddenSet.size}"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 12)
             }
@@ -1137,7 +1150,7 @@ internal object ControlPanelOverlay {
 
             val titleTv = TextView(host).apply {
                 text = "Active Profile: ${currentProfile.emoji} ${currentProfile.name} (${profiles.size}/${Profiles.MAX})"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 12)
             }
@@ -1211,7 +1224,7 @@ internal object ControlPanelOverlay {
 
             val devHeader = TextView(host).apply {
                 text = "CONNECTED DEVICES (${favs.size})"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, 8)
@@ -1237,7 +1250,7 @@ internal object ControlPanelOverlay {
 
             val sceneHeader = TextView(host).apply {
                 text = "AUTOMATION SCENES"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1256,7 +1269,7 @@ internal object ControlPanelOverlay {
 
             val toolsHeader = TextView(host).apply {
                 text = "DISCOVERY & TOOLS"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1292,7 +1305,7 @@ internal object ControlPanelOverlay {
 
             val headerTv = TextView(host).apply {
                 text = "INSTALLED EXTENSIONS (${plugins.size})"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, 8)
@@ -1323,7 +1336,7 @@ internal object ControlPanelOverlay {
 
             val toolsHeader = TextView(host).apply {
                 text = "EXTENSION ACTIONS & TOOLS"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1364,7 +1377,7 @@ internal object ControlPanelOverlay {
 
             val headerTv = TextView(host).apply {
                 text = "SYSTEM INTERFACE PRESETS\nActive Layout: ${curPreset.name} | Active Theme: ${curTheme.name}"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, 8)
@@ -1423,7 +1436,7 @@ internal object ControlPanelOverlay {
 
             val infoTv = TextView(host).apply {
                 text = "Routines automate launcher themes, layout presets, smart home devices, and media apps with one click."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 12)
             }
@@ -1498,7 +1511,7 @@ internal object ControlPanelOverlay {
 
             val headerTv = TextView(host).apply {
                 text = "ECOSYSTEM MODULE HEALTH & STATUS"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, 8)
@@ -1520,7 +1533,7 @@ internal object ControlPanelOverlay {
 
             val actionsHeader = TextView(host).apply {
                 text = "ECOSYSTEM DASHBOARD & TOOLS"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1549,7 +1562,7 @@ internal object ControlPanelOverlay {
 
             val headerTv = TextView(host).apply {
                 text = "SYSTEM NOTIFICATIONS (${notifs.size}):"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, 8)
@@ -1559,7 +1572,7 @@ internal object ControlPanelOverlay {
             if (notifs.isEmpty()) {
                 val emptyTv = TextView(host).apply {
                     text = "No system notifications."
-                    textSize = 14f
+                    applyScaledTextSp(this, 14f)
                     setTextColor(Color.WHITE)
                     setPadding(0, 0, 0, 16)
                 }
@@ -1586,7 +1599,7 @@ internal object ControlPanelOverlay {
             val headerTv = TextView(host).apply {
                 text = "Developer Mode Status: ${if (devMode) "ENABLED" else "DISABLED"}\n" +
                         "Provides module API inspection, event logs, and developer diagnostic reports."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 12)
             }
@@ -1601,7 +1614,7 @@ internal object ControlPanelOverlay {
             if (devMode) {
                 val logsHeader = TextView(host).apply {
                     text = "ECOSYSTEM EVENT BUS LOGS"
-                    textSize = 13f
+                    applyScaledTextSp(this, 13f)
                     setTextColor(Color.argb(255, 147, 197, 253))
                     setTypeface(null, Typeface.BOLD)
                     setPadding(0, 12, 0, 8)
@@ -1612,7 +1625,7 @@ internal object ControlPanelOverlay {
                 if (logs.isEmpty()) {
                     val emptyTv = TextView(host).apply {
                         text = "No event bus logs recorded yet."
-                        textSize = 12f
+                        applyScaledTextSp(this, 12f)
                         setTextColor(Color.LTGRAY)
                     }
                     content.addView(emptyTv)
@@ -1620,7 +1633,7 @@ internal object ControlPanelOverlay {
                     for (l in logs) {
                         val logTv = TextView(host).apply {
                             text = l
-                            textSize = 11f
+                            applyScaledTextSp(this, 11f)
                             typeface = Typeface.MONOSPACE
                             setTextColor(Color.argb(255, 226, 232, 240))
                             setPadding(12, 8, 12, 8)
@@ -1651,7 +1664,7 @@ internal object ControlPanelOverlay {
             if (history.isNotEmpty()) {
                 val cwHeader = TextView(host).apply {
                     text = "CONTINUE WATCHING & RECENTLY PLAYED"
-                    textSize = 13f
+                    applyScaledTextSp(this, 13f)
                     setTextColor(Color.argb(255, 147, 197, 253))
                     setTypeface(null, Typeface.BOLD)
                     setPadding(0, 0, 0, 8)
@@ -1669,7 +1682,7 @@ internal object ControlPanelOverlay {
 
             val tvHeader = TextView(host).apply {
                 text = "LIVE TV & IPTV CHANNELS"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1687,7 +1700,7 @@ internal object ControlPanelOverlay {
 
             val localHeader = TextView(host).apply {
                 text = "LOCAL MEDIA CENTER"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1706,7 +1719,7 @@ internal object ControlPanelOverlay {
             } else {
                 val emptyTv = TextView(host).apply {
                     text = "No local media files found in Movies or Downloads directory."
-                    textSize = 12f
+                    applyScaledTextSp(this, 12f)
                     setTextColor(Color.LTGRAY)
                     setPadding(0, 0, 0, 8)
                 }
@@ -1715,7 +1728,7 @@ internal object ControlPanelOverlay {
 
             val toolsHeader = TextView(host).apply {
                 text = "MEDIA SOURCES & SETTINGS"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1753,7 +1766,7 @@ internal object ControlPanelOverlay {
                 text = "AI Status: ${if (aiEn) "Active" else "Disabled"}\n" +
                         "Active AI Provider: ${provider.name}\n" +
                         "Offline-First Local NLU is active for 100% private, local launcher commands."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 12)
             }
@@ -1799,7 +1812,7 @@ internal object ControlPanelOverlay {
 
             val accHeader = TextView(host).apply {
                 text = "ACCOUNT STATUS: ${if (account.signedIn) "Signed In as ${account.name} (${account.email})" else "Guest Mode (Offline-First)"}"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, 12)
@@ -1822,7 +1835,7 @@ internal object ControlPanelOverlay {
 
             val backupHeader = TextView(host).apply {
                 text = "BACKUP & RESTORE"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1845,7 +1858,7 @@ internal object ControlPanelOverlay {
 
             val devHeader = TextView(host).apply {
                 text = "REGISTERED CONNECTED DEVICES"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1859,7 +1872,7 @@ internal object ControlPanelOverlay {
 
             val privacyHeader = TextView(host).apply {
                 text = "PREFERENCES & PRIVACY"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 16, 0, 8)
@@ -1878,7 +1891,7 @@ internal object ControlPanelOverlay {
 
             val headerTv = TextView(host).apply {
                 text = "AVAILABLE BACKUPS (${backups.size}):\n(Restoring will save a pre-restore safety backup first)"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.LTGRAY)
                 setPadding(0, 0, 0, 12)
             }
@@ -1887,7 +1900,7 @@ internal object ControlPanelOverlay {
             if (backups.isEmpty()) {
                 val emptyTv = TextView(host).apply {
                     text = "No previous configuration backups found."
-                    textSize = 14f
+                    applyScaledTextSp(this, 14f)
                     setTextColor(Color.WHITE)
                     setPadding(0, 0, 0, 16)
                 }
@@ -1916,7 +1929,7 @@ internal object ControlPanelOverlay {
             val infoTv = TextView(host).apply {
                 text = "DIYTVOS is an offline-first launcher. Launcher operation, smart home, presentation, and voice controls function 100% locally without cloud dependencies.\n\n" +
                         "Cloud synchronization is optional and encrypts layout, dock, and theme preferences across registered devices."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 16)
             }
@@ -1936,7 +1949,7 @@ internal object ControlPanelOverlay {
         showSubSettingsDialog(host, "COMMUNITY MARKETPLACE") { content, populate ->
             val infoHeader = TextView(host).apply {
                 text = "Browse & download verified community-created themes, widgets, and extensions."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.LTGRAY)
                 setPadding(0, 0, 0, 12)
             }
@@ -1944,7 +1957,7 @@ internal object ControlPanelOverlay {
 
             val statusTv = TextView(host).apply {
                 text = "Loading Community Catalog..."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setPadding(0, 0, 0, 12)
             }
@@ -1976,7 +1989,7 @@ internal object ControlPanelOverlay {
 
                 val toolsHeader = TextView(host).apply {
                     text = "MARKETPLACE ACTIONS"
-                    textSize = 13f
+                    applyScaledTextSp(this, 13f)
                     setTextColor(Color.argb(255, 147, 197, 253))
                     setTypeface(null, Typeface.BOLD)
                     setPadding(0, 16, 0, 8)
@@ -2017,7 +2030,7 @@ internal object ControlPanelOverlay {
 
             val infoTv = TextView(host).apply {
                 text = detailsText
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 16)
             }
@@ -2025,7 +2038,7 @@ internal object ControlPanelOverlay {
 
             val reviewsHeader = TextView(host).apply {
                 text = "COMMUNITY REVIEWS"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 8, 0, 8)
@@ -2036,7 +2049,7 @@ internal object ControlPanelOverlay {
                 val revText = "★ ${rev.rating}/5 by ${rev.author} (${rev.date}):\n\"${rev.comment}\""
                 val revTv = TextView(host).apply {
                     text = revText
-                    textSize = 12f
+                    applyScaledTextSp(this, 12f)
                     setTextColor(Color.LTGRAY)
                     setPadding(16, 12, 16, 12)
                     val bg = GradientDrawable().apply {
@@ -2078,7 +2091,7 @@ internal object ControlPanelOverlay {
             val infoTv = TextView(host).apply {
                 text = "Official Catalog: https://raw.githubusercontent.com/tharunmkt/DIYTVOS/main/community/catalog/index.json\n\n" +
                         "Community Submissions: Developers can submit new themes, widgets, and extensions by creating a Pull Request on GitHub."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 16)
             }
@@ -2113,7 +2126,7 @@ internal object ControlPanelOverlay {
                 text = "Installed Version: ${instVer.versionName} (Build ${instVer.versionCode})\n" +
                         "Official Repository: https://github.com/tharunmkt/DIYTVOS\n" +
                         "Auto-Check Updates: ${if (autoCheck) "ON" else "OFF"}"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 14)
             }
@@ -2128,7 +2141,7 @@ internal object ControlPanelOverlay {
 
             val statusTv = TextView(host).apply {
                 text = "Tap 'Check for Updates' to fetch latest GitHub release."
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setPadding(0, 8, 0, 12)
             }
@@ -2234,7 +2247,7 @@ internal object ControlPanelOverlay {
 
             val infoTv = TextView(host).apply {
                 text = aboutText
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(12, 0, 12, 16)
@@ -2272,7 +2285,7 @@ internal object ControlPanelOverlay {
                         "Screen: ${dev.screenRes} | Uptime: ${dev.uptimeHours}\n" +
                         "RAM: ${mem.usedRamMb}/${mem.totalRamMb} MB (${mem.usedPercent}%) | Storage: ${storage.usedStorageGb}/${storage.totalStorageGb} GB (${storage.usedPercent}%)\n" +
                         "Network: ${net.connectionType} (${if (net.isConnected) "Online" else "Offline"})"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 14)
             }
@@ -2282,7 +2295,7 @@ internal object ControlPanelOverlay {
             if (recs.isNotEmpty()) {
                 val recHeader = TextView(host).apply {
                     text = "INTELLIGENT RECOMMENDATIONS"
-                    textSize = 13f
+                    applyScaledTextSp(this, 13f)
                     setTextColor(Color.argb(255, 147, 197, 253))
                     setTypeface(null, Typeface.BOLD)
                     setPadding(0, 8, 0, 8)
@@ -2297,7 +2310,7 @@ internal object ControlPanelOverlay {
 
             val modulesHeader = TextView(host).apply {
                 text = "SYSTEM MODULES"
-                textSize = 13f
+                applyScaledTextSp(this, 13f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 12, 0, 8)
@@ -2328,7 +2341,7 @@ internal object ControlPanelOverlay {
 
             val infoTv = TextView(host).apply {
                 this.text = text
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 16)
             }
@@ -2345,7 +2358,7 @@ internal object ControlPanelOverlay {
             val apps = host.all.values.take(15)
             val infoTv = TextView(host).apply {
                 text = "Installed Apps (${host.all.size} total):"
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.argb(255, 147, 197, 253))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, 0, 0, 8)
@@ -2379,7 +2392,7 @@ internal object ControlPanelOverlay {
 
             val infoTv = TextView(host).apply {
                 this.text = text
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 16)
             }
@@ -2403,7 +2416,7 @@ internal object ControlPanelOverlay {
 
             val infoTv = TextView(host).apply {
                 this.text = text
-                textSize = 14f
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, 16)
             }
@@ -2421,7 +2434,7 @@ internal object ControlPanelOverlay {
 
             val reportTv = TextView(host).apply {
                 text = report
-                textSize = 11f
+                applyScaledTextSp(this, 11f)
                 typeface = Typeface.MONOSPACE
                 setTextColor(Color.argb(255, 226, 232, 240))
                 setPadding(16, 16, 16, 16)
@@ -2502,7 +2515,7 @@ internal object ControlPanelOverlay {
 
         val title = TextView(host).apply {
             text = subTitle.uppercase()
-            textSize = 20f
+            applyScaledTextSp(this, 20f)
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, 16)
             setTypeface(null, Typeface.BOLD)
@@ -2520,6 +2533,7 @@ internal object ControlPanelOverlay {
                 }
                 val focusedLabel = (previouslyFocused as? TextView)?.text?.toString()
 
+                applyScaledTextSp(title, 20f)
                 content.removeAllViews()
                 content.addView(title)
                 builder(content, this)
@@ -2578,7 +2592,7 @@ internal object ControlPanelOverlay {
     private fun addActionPill(host: MainActivity, parent: LinearLayout, label: String, action: Runnable?) {
         val btn = TextView(host).apply {
             text = label
-            textSize = 15f
+            applyScaledTextSp(this, 15f)
             setTextColor(Color.WHITE)
             setPadding(22, 16, 22, 16)
             isFocusable = action != null

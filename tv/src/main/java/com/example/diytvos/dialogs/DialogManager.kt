@@ -200,14 +200,22 @@ class DialogManager(private val activity: MainActivity) {
             val texts = LinearLayout(activity)
             texts.orientation = LinearLayout.VERTICAL
             texts.gravity = if (square) Gravity.CENTER_HORIZONTAL else Gravity.START
-            val tt = activity.text(if (square) 13.5f else 13f, Ui.font(activity, "medium"), 1f)
+            val tt = activity.text(
+                ControlPanelOverlay.scaledTextUnits(activity, if (square) 13.5f else 13f),
+                Ui.font(activity, "medium"),
+                1f
+            )
             titleView = tt
             tt.text = title
             tt.setShadowLayer(activity.dp(4).toFloat(), 0f, activity.dp(1).toFloat(), 0x99000000.toInt())
             tt.maxLines = 2
             texts.addView(tt)
             if (status != null) {
-                val subTv = activity.text(11.5f, Ui.font(activity, "regular"), 0.85f)
+                val subTv = activity.text(
+                    ControlPanelOverlay.scaledTextUnits(activity, 11.5f),
+                    Ui.font(activity, "regular"),
+                    0.85f
+                )
                 subTv.setShadowLayer(activity.dp(4).toFloat(), 0f, activity.dp(1).toFloat(), 0x99000000.toInt())
                 subTv.text = status.get()
                 subTv.isSingleLine = true
@@ -297,7 +305,11 @@ class DialogManager(private val activity: MainActivity) {
         val panel = FrameLayout(activity)
         panel.clipChildren = false
         val cells = ArrayList<View>()
-        val title = activity.text(13f, Ui.font(activity, "semibold"), 0.75f)
+        val title = activity.text(
+            ControlPanelOverlay.scaledTextUnits(activity, 13f),
+            Ui.font(activity, "semibold"),
+            0.75f
+        )
         title.text = I18n.resourceString(activity, R.string.text_inputs)
         panel.addView(title, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, activity.dp(20)))
         val top = activity.dp(26)
@@ -394,11 +406,19 @@ class DialogManager(private val activity: MainActivity) {
         val box = LinearLayout(activity)
         box.orientation = LinearLayout.VERTICAL
         box.gravity = Gravity.CENTER_HORIZONTAL
-        val title = activity.text(26f, Ui.font(activity, "display"), 1f)
+        val title = activity.text(
+            ControlPanelOverlay.scaledTextUnits(activity, 26f),
+            Ui.font(activity, "display"),
+            1f
+        )
         title.text = I18n.resourceString(activity, R.string.text_who_s_watching)
         box.addView(title)
         if (wake) {
-            val sub = activity.text(14f, Ui.font(activity, "regular"), 0.7f)
+            val sub = activity.text(
+                ControlPanelOverlay.scaledTextUnits(activity, 14f),
+                Ui.font(activity, "regular"),
+                0.7f
+            )
             sub.text = I18n.resourceString(activity, R.string.text_welcome_back)
             val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             slp.topMargin = activity.dp(4)
@@ -433,7 +453,11 @@ class DialogManager(private val activity: MainActivity) {
             cell.addView(av, LinearLayout.LayoutParams(sz, sz))
             cells.add(av)
 
-            val name = activity.text(15f, Ui.font(activity, "medium"), if (p.id == cur.id) 1f else 0.75f)
+            val name = activity.text(
+                ControlPanelOverlay.scaledTextUnits(activity, 15f),
+                Ui.font(activity, "medium"),
+                if (p.id == cur.id) 1f else 0.75f
+            )
             name.text = p.name
             val nlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             nlp.topMargin = activity.dp(10)
@@ -469,7 +493,11 @@ class DialogManager(private val activity: MainActivity) {
         box.addView(row, rlp)
 
         if (!wake) {
-            val manage = activity.text(14f, Ui.font(activity, "medium"), 0.8f)
+            val manage = activity.text(
+                ControlPanelOverlay.scaledTextUnits(activity, 14f),
+                Ui.font(activity, "medium"),
+                0.8f
+            )
             manage.text = I18n.resourceString(activity, R.string.text_manage_profiles)
             manage.setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(8))
             manage.isFocusable = true
@@ -867,7 +895,11 @@ class DialogManager(private val activity: MainActivity) {
         card.clipToOutline = true
         card.isClickable = true
 
-        val t = activity.text(18f, Ui.font(activity, "semibold"), 1f)
+        val t = activity.text(
+            ControlPanelOverlay.scaledTextUnits(activity, 18f),
+            Ui.font(activity, "semibold"),
+            1f
+        )
         t.text = title
         card.addView(t)
         val div = View(activity)
@@ -888,7 +920,11 @@ class DialogManager(private val activity: MainActivity) {
         dFocus.setColor(0xFFFF453A.toInt())
 
         for (i in labels.indices) {
-            val item = activity.text(15f, Ui.font(activity, "medium"), 1f)
+            val item = activity.text(
+                ControlPanelOverlay.scaledTextUnits(activity, 15f),
+                Ui.font(activity, "medium"),
+                1f
+            )
             item.text = labels[i]
             val d = i == danger
             if (d) item.setTextColor(0xFFFF6961.toInt())
