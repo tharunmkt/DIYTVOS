@@ -1,5 +1,6 @@
 package com.example.diytvos
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -384,10 +385,23 @@ object VoiceAssistantEngine {
                 "Going to Home screen"
             }
             is VoiceCommand.OpenSettings -> {
-                host.returningFromSettings = true
-                host.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                speak(host, "Opening Settings")
-                "Opening Settings"
+                val prevReturning = host.returningFromSettings
+                try {
+                    host.returningFromSettings = true
+                    host.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    speak(host, "Opening Settings")
+                    "Opening Settings"
+                } catch (_: ActivityNotFoundException) {
+                    host.returningFromSettings = prevReturning
+                    host.toast("Settings unavailable on this device")
+                    speak(host, "Settings unavailable on this device")
+                    "Settings unavailable on this device"
+                } catch (_: SecurityException) {
+                    host.returningFromSettings = prevReturning
+                    host.toast("Settings unavailable on this device")
+                    speak(host, "Settings unavailable on this device")
+                    "Settings unavailable on this device"
+                }
             }
             is VoiceCommand.OpenControlCenter -> {
                 host.showControlCenter()

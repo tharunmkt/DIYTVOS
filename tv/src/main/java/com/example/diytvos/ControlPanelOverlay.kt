@@ -2,10 +2,12 @@ package com.example.diytvos
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.widget.Toast
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -58,21 +60,21 @@ internal object ControlPanelOverlay {
         }
     }
 
+    private fun showSettingsUnavailableToast(host: Context) {
+        if (host is MainActivity) {
+            host.toast("Settings unavailable on this device")
+        } else {
+            Toast.makeText(
+                host.applicationContext,
+                "Settings unavailable on this device",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     @JvmStatic
     fun openWifiSettings(host: Context) {
-        try {
-            host.startActivity(
-                Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-        } catch (_: Exception) {
-            host.startActivity(
-                Intent(android.provider.Settings.ACTION_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-        }
+        startSettingsIntent(host, android.provider.Settings.ACTION_WIFI_SETTINGS)
     }
 
     @JvmStatic
@@ -92,9 +94,11 @@ internal object ControlPanelOverlay {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 host.startActivity(intent)
                 return
-            } catch (_: Exception) {
+            } catch (_: ActivityNotFoundException) {
+            } catch (_: SecurityException) {
             }
         }
+        showSettingsUnavailableToast(host)
     }
 
     private fun startSettingsIntent(host: Context, action: String) {
@@ -104,15 +108,20 @@ internal object ControlPanelOverlay {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             )
-        } catch (_: Exception) {
-            try {
-                host.startActivity(
-                    Intent(android.provider.Settings.ACTION_SETTINGS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                )
-            } catch (_: Exception) {
-            }
+            return
+        } catch (_: ActivityNotFoundException) {
+        } catch (_: SecurityException) {
+        }
+        try {
+            host.startActivity(
+                Intent(android.provider.Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (_: ActivityNotFoundException) {
+            showSettingsUnavailableToast(host)
+        } catch (_: SecurityException) {
+            showSettingsUnavailableToast(host)
         }
     }
 
@@ -2367,7 +2376,7 @@ internal object ControlPanelOverlay {
             content.addView(infoTv)
 
             addActionPill(host, content, "Open Android Storage Settings", Runnable {
-                host.startActivity(Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startSettingsIntent(host, android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
             })
         }
     }
