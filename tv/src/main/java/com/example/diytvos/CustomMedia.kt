@@ -70,17 +70,27 @@ object CustomMedia {
     private const val MAX_DECODE_PIXELS = 4L * 1024L * 1024L
     private const val MAX_ICO_BYTES = 4 * 1024 * 1024
 
+    // Lock hierarchy (strict acquisition order): safGrantLock -> safPickerLock -> safCacheLock.
+    // Never perform bitmap decoding, stream I/O, or UI callbacks while holding any of these locks.
+    // ContentResolver persistable-URI IPC may run under safGrantLock only (never safPickerLock/safCacheLock).
+    private val safGrantLock = Any()
+    private val safPickerLock = Any()
     private val safCacheLock = Any()
     private val safGen = AtomicLong(0L)
+    private var safPickerGen: Long = 0L
     @Volatile
     private var cachedSafWall: Bitmap? = null
     @Volatile
     private var cachedSafWallUri: String? = null
     private var pendingSafWallpaperPick: PendingSafWallpaperPick? = null
+    // Guarded by safGrantLock:
+    private val activeSafGrantClaims = HashMap<String, Int>()
+    private val deferredSafReleaseUris = HashSet<String>()
 
     private data class PendingSafWallpaperPick(
         val activityRef: WeakReference<Activity>,
-        val onApplied: Runnable?
+        val onApplied: Runnable?,
+        val requestGen: Long
     )
 
     private val ICON_CACHE = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
@@ -1773,21 +1783,22 @@ object CustomMedia {
     }
 
     private fun notifyActiveLauncherWallpaperUpdated(appCtx: Context, scope: String) {
-        try {
-            val mainActCls = Class.forName("com.example.diytvos.MainActivity")
-            val activeInst = mainActCls.getField("activeInstance").get(null) as? Context ?: return
-            if (SCOPE_SCENE == scope && Scenes.isScenesLook(activeInst)) {
-                val sceneHome = mainActCls.getField("sceneHome").get(activeInst)
-                val sceneView = sceneHome?.javaClass?.getField("sceneView")?.get(sceneHome)
-                sceneView?.javaClass?.getMethod("onRedditWallpaperUpdated")?.invoke(sceneView)
-            } else if (SCOPE_CLASSIC == scope && !Scenes.isScenesLook(activeInst)) {
-                val wallStyle = mainActCls.getField("wallStyle").get(activeInst)
-                if (wallStyle is Int) {
-                    mainActCls.getMethod("setWallpaper", Int::class.javaPrimitiveType).invoke(activeInst, wallStyle)
-                }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            Handler(Looper.getMainLooper()).post {
+                notifyActiveLauncherWallpaperUpdatedOnMain(scope)
             }
-        } catch (_: Throwable) {
-            // Optional launcher hook not present in this build
+            return
+        }
+        notifyActiveLauncherWallpaperUpdatedOnMain(scope)
+    }
+
+    private fun notifyActiveLauncherWallpaperUpdatedOnMain(scope: String) {
+        val act = MainActivity.activeInstance ?: return
+        if (act.isFinishing || act.isDestroyed) return
+        if (SCOPE_SCENE == scope && Scenes.isScenesLook(act)) {
+            act.sceneHome?.sceneView?.onRedditWallpaperUpdated()
+        } else if (SCOPE_CLASSIC == scope && !Scenes.isScenesLook(act)) {
+            act.setWallpaper(act.wallStyle)
         }
     }
 
@@ -2484,11 +2495,112 @@ object CustomMedia {
         }
     }
 
+    private fun normalizeSafUriKey(uri: Uri): String = uri.toString()
+
+    private fun normalizeSafUriKey(uriStr: String): String =
+        try {
+            Uri.parse(uriStr).toString()
+        } catch (_: Throwable) {
+            uriStr
+        }
+
+    /** Returns true if held, false if confirmed not held, or null if inspection failed. */
+    private fun hasPersistedReadGrant(resolver: ContentResolver, uri: Uri): Boolean? {
+        return try {
+            val perms = resolver.persistedUriPermissions
+            for (p in perms) {
+                if (p.isReadPermission && p.uri == uri) return true
+            }
+            false
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Must be called while holding safGrantLock. */
+    private fun tryReleaseGrantIfUnusedLocked(appCtx: Context, uri: Uri, uriKey: String) {
+        if ((activeSafGrantClaims[uriKey] ?: 0) > 0) return
+        val isCurrentlyActive = synchronized(safCacheLock) {
+            val curUri = getSafWallpaperUri(appCtx)
+            curUri != null && normalizeSafUriKey(curUri) == uriKey
+        }
+        if (isCurrentlyActive) return
+        try {
+            appCtx.contentResolver.releasePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Must be called while holding safGrantLock. */
+    private fun scheduleOrReleaseOldGrantLocked(appCtx: Context, uriStr: String?, wasPersistable: Boolean) {
+        if (uriStr.isNullOrEmpty() || !wasPersistable) return
+        val uriKey = normalizeSafUriKey(uriStr)
+        val uri = try {
+            Uri.parse(uriStr)
+        } catch (_: Throwable) {
+            null
+        } ?: return
+        if ((activeSafGrantClaims[uriKey] ?: 0) > 0) {
+            deferredSafReleaseUris.add(uriKey)
+        } else {
+            deferredSafReleaseUris.remove(uriKey)
+            tryReleaseGrantIfUnusedLocked(appCtx, uri, uriKey)
+        }
+    }
+
+    /** Must be called while holding safGrantLock. */
+    private fun releaseSafClaimAndCleanupLocked(
+        appCtx: Context,
+        uri: Uri,
+        uriKey: String,
+        newlyAcquiredGrant: Boolean,
+        publishedThisUri: Boolean
+    ) {
+        val prevCount = activeSafGrantClaims[uriKey] ?: 0
+        val nextCount = (prevCount - 1).coerceAtLeast(0)
+        if (nextCount == 0) {
+            activeSafGrantClaims.remove(uriKey)
+        } else {
+            activeSafGrantClaims[uriKey] = nextCount
+        }
+        if (publishedThisUri) {
+            deferredSafReleaseUris.remove(uriKey)
+            return
+        }
+        val shouldAttemptRelease = newlyAcquiredGrant || deferredSafReleaseUris.contains(uriKey)
+        if (!shouldAttemptRelease) return
+        if (nextCount > 0) {
+            deferredSafReleaseUris.add(uriKey)
+            return
+        }
+        deferredSafReleaseUris.remove(uriKey)
+        tryReleaseGrantIfUnusedLocked(appCtx, uri, uriKey)
+    }
+
     @JvmStatic
     fun launchSafWallpaperPicker(activity: Activity?, onApplied: Runnable?) {
         if (activity == null || activity.isFinishing) return
+        val reqGen: Long? = synchronized(safPickerLock) {
+            if (pendingSafWallpaperPick != null) {
+                null
+            } else {
+                val nextGen = ++safPickerGen
+                pendingSafWallpaperPick = PendingSafWallpaperPick(WeakReference(activity), onApplied, nextGen)
+                nextGen
+            }
+        }
+        if (reqGen == null) {
+            Toast.makeText(
+                activity,
+                "A file picker is already active. Please close it first.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         try {
-            pendingSafWallpaperPick = PendingSafWallpaperPick(WeakReference(activity), onApplied)
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/*"
@@ -2503,7 +2615,11 @@ object CustomMedia {
             }
             activity.startActivityForResult(intent, REQ_SAF_WALLPAPER)
         } catch (_: Throwable) {
-            pendingSafWallpaperPick = null
+            synchronized(safPickerLock) {
+                if (pendingSafWallpaperPick?.requestGen == reqGen) {
+                    pendingSafWallpaperPick = null
+                }
+            }
             Toast.makeText(
                 activity,
                 I18n.resourceString(activity, R.string.text_no_system_file_picker_available_on_this),
@@ -2524,25 +2640,31 @@ object CustomMedia {
     @JvmStatic
     fun clearSafWallpaper(c: Context?) {
         if (c == null) return
-        val oldUri = getSafWallpaperUri(c)
-        if (!oldUri.isNullOrEmpty()) {
-            try {
-                c.contentResolver.releasePersistableUriPermission(
-                    Uri.parse(oldUri),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Throwable) {
+        val appCtx = c.applicationContext
+        var oldUriStr: String? = null
+        var oldWasPersistable = false
+        synchronized(safGrantLock) {
+            synchronized(safPickerLock) {
+                safPickerGen++
+                // Keep pendingSafWallpaperPick intact until Android delivers the outstanding
+                // REQ_SAF_WALLPAPER callback so a delayed result is consumed as stale before
+                // another picker can reuse the request code.
+                synchronized(safCacheLock) {
+                    oldUriStr = getSafWallpaperUri(appCtx)
+                    oldWasPersistable = prefs(appCtx).getBoolean(KEY_SAF_WALLPAPER_PERSISTABLE, false)
+                    prefs(appCtx).edit()
+                        .remove(KEY_SAF_WALLPAPER_URI)
+                        .remove(KEY_SAF_WALLPAPER_PERSISTABLE)
+                        .apply()
+                    safGen.incrementAndGet()
+                    cachedSafWall = null
+                    cachedSafWallUri = null
+                }
             }
+            scheduleOrReleaseOldGrantLocked(appCtx, oldUriStr, oldWasPersistable)
         }
-        prefs(c).edit()
-            .remove(KEY_SAF_WALLPAPER_URI)
-            .remove(KEY_SAF_WALLPAPER_PERSISTABLE)
-            .apply()
-        synchronized(safCacheLock) {
-            safGen.incrementAndGet()
-            cachedSafWall = null
-            cachedSafWallUri = null
-        }
+        notifyActiveLauncherWallpaperUpdated(appCtx, SCOPE_CLASSIC)
+        notifyActiveLauncherWallpaperUpdated(appCtx, SCOPE_SCENE)
     }
 
     @JvmStatic
@@ -2591,76 +2713,170 @@ object CustomMedia {
     @JvmStatic
     fun onActivityResult(reqCode: Int, resCode: Int, data: Intent?): Boolean {
         if (reqCode == REQ_SAF_WALLPAPER) {
-            val pick = pendingSafWallpaperPick
-            pendingSafWallpaperPick = null
-            val act = pick?.activityRef?.get()
-            val uri = data?.data
-            if (pick == null || act == null || resCode != Activity.RESULT_OK || uri == null) {
+            val pick: PendingSafWallpaperPick
+            val reqGen: Long
+            val isCurrentGen: Boolean
+            synchronized(safPickerLock) {
+                val cur = pendingSafWallpaperPick ?: return true
+                pendingSafWallpaperPick = null
+                pick = cur
+                reqGen = cur.requestGen
+                isCurrentGen = (cur.requestGen == safPickerGen)
+            }
+            if (!isCurrentGen) {
                 return true
             }
-            var persistableGranted = false
-            try {
-                act.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-                persistableGranted = true
-            } catch (_: SecurityException) {
-                // Provider does not support persistable permissions; still allow current-session display
-            } catch (_: Throwable) {
+            val act = pick.activityRef.get()
+            val uri = data?.data
+            if (act == null || resCode != Activity.RESULT_OK || uri == null) {
+                return true
             }
             val appCtx = act.applicationContext
             val uriStr = uri.toString()
-            val startGen: Long
-            synchronized(safCacheLock) {
-                startGen = safGen.incrementAndGet()
-            }
-            prefs(appCtx).edit()
-                .putString(KEY_SAF_WALLPAPER_URI, uriStr)
-                .putBoolean(KEY_SAF_WALLPAPER_PERSISTABLE, persistableGranted)
-                .apply()
-            Thread({
-                val bmp = decodeImageOrIcoFromUri(appCtx, uri, 1280, 720)
-                val published: Boolean
-                if (bmp != null) {
-                    synchronized(safCacheLock) {
-                        val curUri = getSafWallpaperUri(appCtx)
-                        if (safGen.get() == startGen && curUri == uriStr) {
-                            cachedSafWall = bmp
-                            cachedSafWallUri = uriStr
-                            published = true
+            val uriKey = normalizeSafUriKey(uri)
+            var persistableGranted = false
+            var newlyAcquiredGrant = false
+            var startGen = 0L
+            synchronized(safGrantLock) {
+                val stillCurrentBeforeTake = synchronized(safPickerLock) { safPickerGen == reqGen }
+                if (!stillCurrentBeforeTake) {
+                    return true
+                }
+                val alreadyHeld = hasPersistedReadGrant(appCtx.contentResolver, uri)
+                try {
+                    appCtx.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                    persistableGranted = true
+                    newlyAcquiredGrant = (alreadyHeld == false)
+                } catch (_: SecurityException) {
+                    // Provider does not support persistable permissions; still allow current-session display
+                } catch (_: Throwable) {
+                }
+                val claimed = synchronized(safPickerLock) {
+                    if (safPickerGen != reqGen) {
+                        false
+                    } else {
+                        synchronized(safCacheLock) {
+                            startGen = safGen.incrementAndGet()
+                        }
+                        true
+                    }
+                }
+                if (!claimed) {
+                    if (newlyAcquiredGrant) {
+                        if ((activeSafGrantClaims[uriKey] ?: 0) > 0) {
+                            deferredSafReleaseUris.add(uriKey)
                         } else {
-                            published = false
-                            if (!bmp.isRecycled) {
-                                try { bmp.recycle() } catch (_: Throwable) {}
+                            deferredSafReleaseUris.remove(uriKey)
+                            tryReleaseGrantIfUnusedLocked(appCtx, uri, uriKey)
+                        }
+                    }
+                    return true
+                }
+                activeSafGrantClaims[uriKey] = (activeSafGrantClaims[uriKey] ?: 0) + 1
+            }
+            try {
+                Thread({
+                    var bmp: Bitmap? = null
+                    var published = false
+                    var unpublishedBmpToRecycle: Bitmap? = null
+                    var claimReleased = false
+                    try {
+                        bmp = try {
+                            decodeImageOrIcoFromUri(appCtx, uri, 1280, 720)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        var oldUriStr: String? = null
+                        var oldWasPersistable = false
+                        synchronized(safGrantLock) {
+                            if (bmp != null) {
+                                synchronized(safPickerLock) {
+                                    synchronized(safCacheLock) {
+                                        if (safGen.get() == startGen && safPickerGen == reqGen) {
+                                            oldUriStr = getSafWallpaperUri(appCtx)
+                                            oldWasPersistable = prefs(appCtx).getBoolean(KEY_SAF_WALLPAPER_PERSISTABLE, false)
+                                            cachedSafWall = bmp
+                                            cachedSafWallUri = uriStr
+                                            prefs(appCtx).edit()
+                                                .putString(KEY_SAF_WALLPAPER_URI, uriStr)
+                                                .putBoolean(KEY_SAF_WALLPAPER_PERSISTABLE, persistableGranted)
+                                                .apply()
+                                            published = true
+                                        } else {
+                                            unpublishedBmpToRecycle = bmp
+                                        }
+                                    }
+                                }
+                            }
+                            claimReleased = true
+                            releaseSafClaimAndCleanupLocked(
+                                appCtx = appCtx,
+                                uri = uri,
+                                uriKey = uriKey,
+                                newlyAcquiredGrant = newlyAcquiredGrant,
+                                publishedThisUri = published
+                            )
+                            if (published && !oldUriStr.isNullOrEmpty() &&
+                                normalizeSafUriKey(oldUriStr!!) != uriKey
+                            ) {
+                                scheduleOrReleaseOldGrantLocked(appCtx, oldUriStr, oldWasPersistable)
                             }
                         }
+                    } finally {
+                        if (!claimReleased) {
+                            synchronized(safGrantLock) {
+                                releaseSafClaimAndCleanupLocked(
+                                    appCtx = appCtx,
+                                    uri = uri,
+                                    uriKey = uriKey,
+                                    newlyAcquiredGrant = newlyAcquiredGrant,
+                                    publishedThisUri = published
+                                )
+                            }
+                        }
+                        val toRecycle = unpublishedBmpToRecycle
+                        if (toRecycle != null && !toRecycle.isRecycled) {
+                            try { toRecycle.recycle() } catch (_: Throwable) {}
+                        }
                     }
-                } else {
-                    published = false
-                }
-                act.runOnUiThread {
-                    if (act.isFinishing || act.isDestroyed) return@runOnUiThread
-                    if (published) {
-                        if (!persistableGranted) {
+                    val decodeFailed = (bmp == null)
+                    val didPublish = published
+                    act.runOnUiThread {
+                        if (act.isFinishing || act.isDestroyed) return@runOnUiThread
+                        if (didPublish) {
+                            if (!persistableGranted) {
+                                Toast.makeText(
+                                    act,
+                                    "Wallpaper applied for this session (provider does not allow persistent access).",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                Toast.makeText(act, "Wallpaper updated", Toast.LENGTH_SHORT).show()
+                            }
+                            pick.onApplied?.run()
+                        } else if (decodeFailed) {
                             Toast.makeText(
                                 act,
-                                "Wallpaper applied for this session (provider does not allow persistent access).",
-                                Toast.LENGTH_LONG
+                                I18n.resourceString(act, R.string.text_could_not_load_selected_image),
+                                Toast.LENGTH_SHORT
                             ).show()
-                        } else {
-                            Toast.makeText(act, "Wallpaper updated", Toast.LENGTH_SHORT).show()
                         }
-                        pick.onApplied?.run()
-                    } else if (bmp == null) {
-                        Toast.makeText(
-                            act,
-                            I18n.resourceString(act, R.string.text_could_not_load_selected_image),
-                            Toast.LENGTH_SHORT
-                        ).show()
                     }
+                }, "decode-saf-wallpaper").start()
+            } catch (_: Throwable) {
+                synchronized(safGrantLock) {
+                    releaseSafClaimAndCleanupLocked(
+                        appCtx = appCtx,
+                        uri = uri,
+                        uriKey = uriKey,
+                        newlyAcquiredGrant = newlyAcquiredGrant,
+                        publishedThisUri = false
+                    )
                 }
-            }, "decode-saf-wallpaper").start()
+            }
             return true
         }
         if (reqCode != REQ_SYSTEM_FILE_PICKER) return false

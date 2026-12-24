@@ -1049,8 +1049,11 @@ internal object ControlPanelOverlay {
             }))
             if (safActive || customActive) {
                 actions.add(Pair("Restore Default Wallpaper", Runnable {
-                    if (safActive) CustomMedia.clearSafWallpaper(host)
-                    host.setWallpaper(host.wallStyle)
+                    if (safActive) {
+                        CustomMedia.clearSafWallpaper(host)
+                    } else {
+                        host.setWallpaper(host.wallStyle)
+                    }
                     host.toast("Default wallpaper restored")
                     populate.run()
                 }))
