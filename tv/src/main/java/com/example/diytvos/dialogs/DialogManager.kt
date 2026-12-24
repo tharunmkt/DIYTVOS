@@ -1,5 +1,6 @@
 package com.example.diytvos.dialogs
 
+import com.example.diytvos.HighContrastFocus
 import com.example.diytvos.PinnedAppsManager
 import android.app.ActivityManager
 import android.app.AlertDialog
@@ -230,6 +231,7 @@ class DialogManager(private val activity: MainActivity) {
         val glyphColor = if (glyph == "wifi") 0xFF0A84FF.toInt() else Color.WHITE
         t.setOnFocusChangeListener { v, has ->
             t.background = if (has) white else glass
+            HighContrastFocus.applyViewForeground(v, radius, has)
             gi.setImageBitmap(
                 Glyphs.get(
                     glyph,
@@ -439,8 +441,16 @@ class DialogManager(private val activity: MainActivity) {
 
             val ring = GradientDrawable()
             ring.shape = GradientDrawable.OVAL
-            ring.setColor(Color.TRANSPARENT)
-            ring.setStroke(activity.dp(3), Color.WHITE)
+            if (HighContrastFocus.isEnabled(activity)) {
+                ring.setColor(HighContrastFocus.FOCUS_FILL_TINT)
+                ring.setStroke(
+                    (HighContrastFocus.FOCUS_BORDER_DP * activity.resources.displayMetrics.density).toInt().coerceAtLeast(3),
+                    HighContrastFocus.FOCUS_BORDER_COLOR
+                )
+            } else {
+                ring.setColor(Color.TRANSPARENT)
+                ring.setStroke(activity.dp(3), Color.WHITE)
+            }
             av.setOnFocusChangeListener { v, has ->
                 av.foreground = if (has) ring else null
                 name.alpha = if (has || p.id == Profiles.current(activity).id) 1f else 0.75f
@@ -473,6 +483,7 @@ class DialogManager(private val activity: MainActivity) {
             manage.background = pill
             manage.setOnFocusChangeListener { v, has ->
                 manage.background = if (has) pillFocus else pill
+                HighContrastFocus.applyViewForeground(v, activity.dp(16).toFloat(), has)
                 manage.setTextColor(if (has) 0xFF111114.toInt() else Color.WHITE)
                 v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f)
                     .setDuration(180).setInterpolator(MainActivity.LIFT).start()
@@ -887,6 +898,7 @@ class DialogManager(private val activity: MainActivity) {
             item.background = norm
             item.setOnFocusChangeListener { v, has ->
                 item.background = if (has) (if (d) dFocus else focus) else norm
+                HighContrastFocus.applyViewForeground(v, activity.dp(11).toFloat(), has)
                 item.setTextColor(if (has) (if (d) Color.WHITE else 0xFF111114.toInt()) else if (d) 0xFFFF6961.toInt() else Color.WHITE)
                 v.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f)
                     .setDuration(140).setInterpolator(MainActivity.LIFT).start()

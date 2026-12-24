@@ -262,10 +262,7 @@ internal class SceneHome(val host: MainActivity) {
         whoBar!!.isClickable = true
         whoBar!!.isLongClickable = true
 
-        val whoFocusRing = GradientDrawable()
-        whoFocusRing.setCornerRadius(dp(22f).toFloat())
-        whoFocusRing.setColor(Color.TRANSPARENT)
-        whoFocusRing.setStroke(dp(2f), Color.WHITE)
+        val whoFocusRing = HighContrastFocus.createFocusRing(host, dp(22f).toFloat(), Color.WHITE, 2f)
 
         whoBar!!.setOnFocusChangeListener { v, has ->
             v.foreground = if (has) whoFocusRing else null
@@ -323,10 +320,7 @@ internal class SceneHome(val host: MainActivity) {
         weatherIcon!!.setImageBitmap(get("cloud", dp(19f), -0xb0b0a))
         weatherBtn!!.addView(weatherIcon, LinearLayout.LayoutParams(dp(19f), dp(19f)))
 
-        val weatherFocusRing = GradientDrawable()
-        weatherFocusRing.setCornerRadius(mSize / 2f)
-        weatherFocusRing.setColor(Color.TRANSPARENT)
-        weatherFocusRing.setStroke(dp(2f), Color.WHITE)
+        val weatherFocusRing = HighContrastFocus.createFocusRing(host, mSize / 2f, Color.WHITE, 2f)
 
         weatherBtn!!.setOnFocusChangeListener { v, has ->
             v.foreground = if (has) weatherFocusRing else null
@@ -368,10 +362,7 @@ internal class SceneHome(val host: MainActivity) {
         searchIcon!!.setImageBitmap(get("search", dp(19f), -0xb0b0a))
         searchBtn!!.addView(searchIcon, LinearLayout.LayoutParams(dp(19f), dp(19f)))
 
-        val searchFocusRing = GradientDrawable()
-        searchFocusRing.cornerRadius = mSize / 2f
-        searchFocusRing.setColor(Color.TRANSPARENT)
-        searchFocusRing.setStroke(dp(2f), Color.WHITE)
+        val searchFocusRing = HighContrastFocus.createFocusRing(host, mSize / 2f, Color.WHITE, 2f)
 
         searchBtn!!.setOnFocusChangeListener { v, has ->
             v.foreground = if (has) searchFocusRing else null
@@ -424,10 +415,7 @@ internal class SceneHome(val host: MainActivity) {
         mtlp.leftMargin = dp(6f)
         moonBtn!!.addView(moonText, mtlp)
 
-        val moonFocusRing = GradientDrawable()
-        moonFocusRing.cornerRadius = mSize / 2f
-        moonFocusRing.setColor(Color.TRANSPARENT)
-        moonFocusRing.setStroke(dp(2f), Color.WHITE)
+        val moonFocusRing = HighContrastFocus.createFocusRing(host, mSize / 2f, Color.WHITE, 2f)
 
         moonBtn!!.setOnFocusChangeListener { v, has ->
             v.foreground = if (has) moonFocusRing else null
@@ -1393,10 +1381,7 @@ internal class SceneHome(val host: MainActivity) {
         glass.rimStrength = 0.42f
         card.background = glass
 
-        val focusRing = GradientDrawable()
-        focusRing.cornerRadius = r
-        focusRing.setColor(Color.TRANSPARENT)
-        focusRing.setStroke(dp(2f), Color.WHITE)
+        val focusRing = HighContrastFocus.createFocusRing(host, r, Color.WHITE, 2f)
 
         // Left thumbnail (16:9)
         val tw = dp(84f)
@@ -2553,8 +2538,14 @@ internal class SceneHome(val host: MainActivity) {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        val optHcRing = if (HighContrastFocus.isEnabled(host)) {
+            HighContrastFocus.createFocusRing(host, optSz / 2f, Color.WHITE, 2f)
+        } else {
+            null
+        }
         optBtn.setOnFocusChangeListener { v, has ->
             optBg.setColor(if (has) -0xd000001 else 0x1EFFFFFF)
+            v.foreground = if (has) optHcRing else null
             optIv.setImageBitmap(get("more", dp(15f), if (has) -0xeeeeec else -0x140b0b0a))
             v.animate().scaleX(if (has) 1.08f else 1f).scaleY(if (has) 1.08f else 1f)
                 .setDuration(140).start()
@@ -2668,11 +2659,15 @@ internal class SceneHome(val host: MainActivity) {
                     iconBox.addView(iv, host.match())
                 }
             }
-            val focusRing = createIconFocusRingDrawable(
-                iconRad,
-                dp(2.2f).toFloat(),
-                sq != null && hasWhiteCorners(sq)
-            )
+            val focusRing = if (HighContrastFocus.isEnabled(host)) {
+                HighContrastFocus.createFocusRing(host, iconRad, Color.WHITE, 2.2f)
+            } else {
+                createIconFocusRingDrawable(
+                    iconRad,
+                    dp(2.2f).toFloat(),
+                    sq != null && hasWhiteCorners(sq)
+                )
+            }
 
             cell.addView(iconBox, LinearLayout.LayoutParams(iconSz, iconSz))
 
@@ -3745,6 +3740,7 @@ internal class SceneHome(val host: MainActivity) {
 
         row.setOnFocusChangeListener { _, has ->
             bg.setColor(if (has) Color.WHITE else Color.TRANSPARENT)
+            HighContrastFocus.applyViewForeground(row, dp(12f).toFloat(), has)
             ibg.setColor(if (has) 0x12000000 else 0x1FFFFFFF)
             iconIv.setImageBitmap(get(glyphName, dp(16f), if (has) -0xeeeeec else -0x140b0b0a))
             t.setTextColor(if (has) -0xeeeeec else -0x140b0b0a)
@@ -3822,6 +3818,7 @@ internal class SceneHome(val host: MainActivity) {
             pill.setTextColor(-0xb0b0a)
             pill.setOnFocusChangeListener { v, has ->
                 pbg.setColor(if (has) -0xd000001 else 0x18FFFFFF)
+                HighContrastFocus.applyViewForeground(v, dp(11f).toFloat(), has)
                 pill.setTextColor(if (has) -0xeeeeec else -0xb0b0a)
                 v!!.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f)
                     .setDuration(150).setInterpolator(MainActivity.LIFT).start()
@@ -3909,6 +3906,7 @@ internal class SceneHome(val host: MainActivity) {
         chip.setTextColor(-0x260b0b0a)
         chip.setOnFocusChangeListener { v, has ->
             bg.setColor(if (has) -0xd000001 else 0x14FFFFFF)
+            HighContrastFocus.applyViewForeground(v, dp(10f).toFloat(), has)
             chip.setTextColor(if (has) -0xeeeeec else -0x260b0b0a)
             v!!.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f)
                 .setDuration(150).start()
