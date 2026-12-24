@@ -19,6 +19,24 @@ object CloudEngine {
     private const val KEY_USER_EMAIL = "user_email"
     private const val KEY_AUTO_SYNC = "auto_sync_enabled"
     private const val KEY_LAST_BACKUP = "last_backup_time"
+    internal const val PREFS_PROFILES = "profiles"
+    internal const val LEGACY_PREFS_PROFILES = "diytvos_profiles"
+
+    /**
+     * Selects the backup JSON key to restore profiles from.
+     * Prefers canonical [PREFS_PROFILES] when non-empty; falls back to legacy
+     * [LEGACY_PREFS_PROFILES] only when canonical is absent/empty and legacy is non-empty.
+     */
+    internal fun selectProfileRestoreKey(
+        hasCanonical: Boolean,
+        canonicalNonEmpty: Boolean,
+        hasLegacy: Boolean,
+        legacyNonEmpty: Boolean
+    ): String? = when {
+        hasCanonical && canonicalNonEmpty -> PREFS_PROFILES
+        hasLegacy && legacyNonEmpty -> LEGACY_PREFS_PROFILES
+        else -> null
+    }
 
     const val SCHEMA_VERSION = 1
 
@@ -130,7 +148,7 @@ object CloudEngine {
             val prefsData = JSONObject()
             prefsData.put("diytvos_prefs", readSharedPrefs(c, "diytvos_prefs"))
             prefsData.put("home_dashboard_prefs", readSharedPrefs(c, "home_dashboard_prefs"))
-            prefsData.put("diytvos_profiles", readSharedPrefs(c, "diytvos_profiles"))
+            prefsData.put(PREFS_PROFILES, readSharedPrefs(c, PREFS_PROFILES))
             prefsData.put("diytvos_smart_home", readSharedPrefs(c, "diytvos_smart_home"))
             prefsData.put("diytvos_plugin_prefs", readSharedPrefs(c, "diytvos_plugin_prefs"))
 
@@ -183,7 +201,19 @@ object CloudEngine {
 
             if (prefsData.has("diytvos_prefs")) writeSharedPrefs(c, "diytvos_prefs", prefsData.getJSONObject("diytvos_prefs"))
             if (prefsData.has("home_dashboard_prefs")) writeSharedPrefs(c, "home_dashboard_prefs", prefsData.getJSONObject("home_dashboard_prefs"))
-            if (prefsData.has("diytvos_profiles")) writeSharedPrefs(c, "diytvos_profiles", prefsData.getJSONObject("diytvos_profiles"))
+            val canonicalProfiles = prefsData.optJSONObject(PREFS_PROFILES)
+            val legacyProfiles = prefsData.optJSONObject(LEGACY_PREFS_PROFILES)
+            val profileKey = selectProfileRestoreKey(
+                hasCanonical = canonicalProfiles != null,
+                canonicalNonEmpty = (canonicalProfiles?.length() ?: 0) > 0,
+                hasLegacy = legacyProfiles != null,
+                legacyNonEmpty = (legacyProfiles?.length() ?: 0) > 0
+            )
+            if (profileKey == PREFS_PROFILES && canonicalProfiles != null) {
+                writeSharedPrefs(c, PREFS_PROFILES, canonicalProfiles)
+            } else if (profileKey == LEGACY_PREFS_PROFILES && legacyProfiles != null) {
+                writeSharedPrefs(c, PREFS_PROFILES, legacyProfiles)
+            }
             if (prefsData.has("diytvos_smart_home")) writeSharedPrefs(c, "diytvos_smart_home", prefsData.getJSONObject("diytvos_smart_home"))
             if (prefsData.has("diytvos_plugin_prefs")) writeSharedPrefs(c, "diytvos_plugin_prefs", prefsData.getJSONObject("diytvos_plugin_prefs"))
 

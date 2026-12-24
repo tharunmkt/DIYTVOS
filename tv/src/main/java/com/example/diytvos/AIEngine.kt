@@ -38,7 +38,7 @@ object AIEngine {
         val suggestions: List<String> = emptyList()
     )
 
-    private data class AppCandidate(
+    internal data class AppCandidate(
         val pkg: String?,
         val label: String
     )
@@ -122,6 +122,26 @@ object AIEngine {
         }
     }
 
+    internal fun extractAppTarget(normalizedQuery: String): String {
+        var target = normalizedQuery.trim()
+        if (target == "open" || target == "launch") return ""
+        if (target.startsWith("open ")) target = target.removePrefix("open ").trim()
+        if (target.startsWith("launch ")) target = target.removePrefix("launch ").trim()
+        return target
+    }
+
+    internal fun matchAppCandidate(normalizedQuery: String, candidates: List<AppCandidate>): AppCandidate? {
+        val appTarget = extractAppTarget(normalizedQuery)
+        if (appTarget.isEmpty()) return null
+        for (app in candidates) {
+            val label = app.label.lowercase(Locale.ROOT)
+            if (label == appTarget || label.contains(appTarget) || appTarget.contains(label)) {
+                return app
+            }
+        }
+        return null
+    }
+
     private fun processLocalDeterministic(
         appCtx: Context,
         host: MainActivity,
@@ -129,6 +149,14 @@ object AIEngine {
         originalQuery: String,
         appCandidates: List<AppCandidate>
     ): AIResult {
+        if (q.isEmpty()) {
+            return AIResult(
+                "Please say a command, like \"Open YouTube\" or \"Check storage\".",
+                null,
+                listOf("Open YouTube", "Check Storage", "Movie Night")
+            )
+        }
+
         // 1. System Intelligence Queries
         if (q.contains("storage") || q.contains("space")) {
             val storage = SystemIntelligenceEngine.getStorageInfo()
@@ -188,19 +216,13 @@ object AIEngine {
         }
 
         // 3. Application Launcher (matches against Main-thread immutable snapshot)
-        var appTarget = q
-        if (appTarget.startsWith("open ")) appTarget = appTarget.removePrefix("open ").trim()
-        if (appTarget.startsWith("launch ")) appTarget = appTarget.removePrefix("launch ").trim()
-
-        for (app in appCandidates) {
-            val label = app.label.lowercase(Locale.ROOT)
-            if (label == appTarget || label.contains(appTarget) || appTarget.contains(label)) {
-                val pkg = app.pkg
-                val appLabel = app.label
-                return AIResult("Opening $appLabel...", Runnable {
-                    if (pkg != null) host.launchPackageDirect(pkg, appLabel)
-                }, listOf("Show Installed Apps", "Go Home"))
-            }
+        val matchedApp = matchAppCandidate(q, appCandidates)
+        if (matchedApp != null) {
+            val pkg = matchedApp.pkg
+            val appLabel = matchedApp.label
+            return AIResult("Opening $appLabel...", Runnable {
+                if (pkg != null) host.launchPackageDirect(pkg, appLabel)
+            }, listOf("Show Installed Apps", "Go Home"))
         }
 
         // 4. Launcher Navigation

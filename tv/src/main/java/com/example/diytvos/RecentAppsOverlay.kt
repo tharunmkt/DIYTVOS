@@ -596,9 +596,19 @@ object RecentAppsOverlay {
 
         for (pkg in snapshot) {
             if (pkg.isEmpty() || pkg == appCtx.packageName) continue
-            if (resolveLaunchIntent(appCtx, pkg) == null) continue
+            val appInfo = try {
+                pm.getApplicationInfo(pkg, 0)
+            } catch (_: Exception) {
+                continue
+            }
+            if (!appInfo.enabled) continue
+            val launchIntent = try {
+                pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
+            } catch (_: Exception) {
+                null
+            }
+            if (launchIntent == null) continue
             val (label, icon) = try {
-                val appInfo = pm.getApplicationInfo(pkg, 0)
                 val resolvedLabel = pm.getApplicationLabel(appInfo).toString().takeIf { it.isNotBlank() } ?: pkg
                 val resolvedIcon = try {
                     pm.getApplicationBanner(appInfo) ?: pm.getApplicationIcon(appInfo)
