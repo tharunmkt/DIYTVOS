@@ -154,6 +154,12 @@ internal object ControlPanelOverlay {
         dismissPersonalizationHub()
     }
 
+    private fun dismissForStandaloneOverlay(host: MainActivity) {
+        host.dropPicker()
+        host.closeMenu()
+        dismiss()
+    }
+
     /**
      * Dismisses only the topmost active internal Control Panel layer using actual ViewGroup Z-order
      * (tie-break fallback: inputsOverlay -> presentationSettingsOverlay -> personalizationOverlay).
@@ -371,63 +377,63 @@ internal object ControlPanelOverlay {
         val items = listOf(
             "Inputs" to onInputsClick,
             "DIYTVOS 6.0 OS Hub" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showOsHubDialog(host)
             },
             "Ecosystem Manager 5.0" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showEcosystemHubDialog(host)
             },
             "Notification Center" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showNotificationCenterDialog(host)
             },
             "Media Hub 4.0" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showMediaHubDialog(host)
             },
             "AI Assistant 3.0" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 AiAssistantOverlay.show(host)
             },
             "Cloud & Accounts" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showCloudAccountDialog(host)
             },
             "Community Marketplace" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showCommunityMarketplaceDialog(host)
             },
             "Extension Manager" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showPluginManagerDialog(host)
             },
             "About DIYTVOS" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showAboutDIYTVOSDialog(host)
             },
             "Update Center" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showUpdateCenterDialog(host)
             },
             "System Intelligence" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showSystemIntelligenceDialog(host)
             },
             "Smart Home Hub" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showSmartHomeHubDialog(host)
             },
             "Voice Assistant" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 VoiceAssistantOverlay.show(host)
             },
             "Presentation" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showPresentationSettingsDialog(host)
             },
             "Personalization" to Runnable {
-                dismiss()
+                dismissForStandaloneOverlay(host)
                 showPersonalizationHubDialog(host)
             },
             "Memory" to Runnable { cleanMemoryWithCallback(host, true) },
@@ -1027,6 +1033,7 @@ internal object ControlPanelOverlay {
                 }
                 content.addView(itemCard, lp)
             }
+            wireVerticalFocus(content, sv)
         }
 
         populateHub()
@@ -1044,7 +1051,18 @@ internal object ControlPanelOverlay {
         host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         personalizationOverlay = container
         val firstTarget = findFirstFocusable(content) ?: container
-        firstTarget.requestFocus()
+        content.post {
+            if (personalizationOverlay === container &&
+                firstTarget.isAttachedToWindow &&
+                firstTarget.isFocusable &&
+                firstTarget.isEnabled &&
+                firstTarget.visibility == View.VISIBLE &&
+                !host.isFinishing &&
+                !host.isDestroyed
+            ) {
+                firstTarget.requestFocus()
+            }
+        }
     }
 
     private fun showHomeScreenSettingsDialog(host: MainActivity) {
@@ -2577,6 +2595,55 @@ internal object ControlPanelOverlay {
         return null
     }
 
+    private fun wireVerticalFocus(content: LinearLayout, sv: ScrollView) {
+        val focusables = ArrayList<View>()
+        for (i in 0 until content.childCount) {
+            val child = content.getChildAt(i)
+            if (child.isFocusable && child.isEnabled && child.visibility == View.VISIBLE) {
+                if (child.id == View.NO_ID) {
+                    child.id = View.generateViewId()
+                }
+                focusables.add(child)
+            }
+        }
+        for (i in focusables.indices) {
+            val v = focusables[i]
+            val upId = if (i > 0) focusables[i - 1].id else v.id
+            val downId = if (i + 1 < focusables.size) focusables[i + 1].id else v.id
+            v.nextFocusUpId = upId
+            v.nextFocusDownId = downId
+            v.setOnKeyListener { view, keyCode, event ->
+                if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN) {
+                    return@setOnKeyListener false
+                }
+                if (event.action != KeyEvent.ACTION_DOWN) {
+                    return@setOnKeyListener true
+                }
+                val targetId = if (keyCode == KeyEvent.KEYCODE_DPAD_UP) view.nextFocusUpId else view.nextFocusDownId
+                if (targetId != View.NO_ID && targetId != view.id) {
+                    val target = content.findViewById<View>(targetId)
+                    if (target != null && target.isFocusable && target.isEnabled && target.visibility == View.VISIBLE) {
+                        target.requestFocus()
+                        target.post {
+                            val top = target.top
+                            val bottom = target.bottom
+                            val scrollY = sv.scrollY
+                            val height = sv.height
+                            if (height > 0) {
+                                if (top < scrollY + 20) {
+                                    sv.smoothScrollTo(0, (top - 20).coerceAtLeast(0))
+                                } else if (bottom > scrollY + height - 20) {
+                                    sv.smoothScrollTo(0, bottom - height + 20)
+                                }
+                            }
+                        }
+                    }
+                }
+                true
+            }
+        }
+    }
+
     private fun showSubSettingsDialog(host: MainActivity, subTitle: String, builder: (LinearLayout, Runnable) -> Unit) {
         dismissPersonalizationHub()
 
@@ -2643,6 +2710,8 @@ internal object ControlPanelOverlay {
                     showPersonalizationHubDialog(host)
                 })
 
+                wireVerticalFocus(content, sv)
+
                 if (previouslyFocused != null) {
                     val activeContainer = containerRef
                     if (activeContainer != null &&
@@ -2687,7 +2756,18 @@ internal object ControlPanelOverlay {
         personalizationOverlay = container
         initialized = true
         val firstTarget = findFirstFocusable(content) ?: container
-        firstTarget.requestFocus()
+        content.post {
+            if (personalizationOverlay === container &&
+                firstTarget.isAttachedToWindow &&
+                firstTarget.isFocusable &&
+                firstTarget.isEnabled &&
+                firstTarget.visibility == View.VISIBLE &&
+                !host.isFinishing &&
+                !host.isDestroyed
+            ) {
+                firstTarget.requestFocus()
+            }
+        }
     }
 
     private fun addActionPill(host: MainActivity, parent: LinearLayout, label: String, action: Runnable?) {

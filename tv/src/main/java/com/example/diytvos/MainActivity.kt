@@ -4927,6 +4927,9 @@ class MainActivity : Activity() {
             }
             return super.dispatchKeyEvent(ev)
         }
+        if (anyOverlayActive) {
+            return super.dispatchKeyEvent(ev)
+        }
         val sh = sceneHome
         if (sh != null && sh.isSheetOpen) {
             if (sh.dispatchKey(ev)) return true
