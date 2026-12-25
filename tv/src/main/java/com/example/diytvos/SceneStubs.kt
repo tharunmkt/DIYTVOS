@@ -99,8 +99,42 @@ object BootReceiver {
 }
 
 object Perms {
-    @JvmStatic fun isDefaultHome(context: Context): Boolean = true
-    @JvmStatic fun requestDefaultHome(context: Context) {}
+    @JvmStatic fun isDefaultHome(context: Context): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+            val ri = context.packageManager.resolveActivity(
+                intent,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY
+            )
+            ri?.activityInfo?.packageName == context.packageName
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JvmStatic fun requestDefaultHome(context: Context) {
+        val actions = arrayOf(
+            android.provider.Settings.ACTION_HOME_SETTINGS,
+            android.provider.Settings.ACTION_SETTINGS
+        )
+        for (action in actions) {
+            try {
+                context.startActivity(
+                    android.content.Intent(action)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            } catch (_: android.content.ActivityNotFoundException) {
+            } catch (_: SecurityException) {
+            }
+        }
+        android.widget.Toast.makeText(
+            context.applicationContext,
+            "Default Home settings unavailable on this device",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
     @JvmStatic fun listenerSupported(context: Context): Boolean = false
     @JvmStatic fun requestListener(context: Context) {}
     @JvmStatic fun isAnySystemLauncherPackage(context: Context, pkg: String?): Boolean = false

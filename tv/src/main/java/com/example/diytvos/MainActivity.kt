@@ -437,6 +437,11 @@ class MainActivity : Activity() {
     internal var ambientEnterTime: Long = 0L
     internal val ambientDownKeys: MutableSet<Int> = HashSet()
 
+    private var defaultHomeDialog: AlertDialog? = null
+    private var defaultHomePromptPending: Boolean = false
+    private var defaultHomeActionHandled: Boolean = false
+    private var defaultHomeWindowFocused: Boolean = false
+
     internal var menuLayer: FrameLayout?
         get() = dialogManager.menuLayer
         set(v) { dialogManager.menuLayer = v }
@@ -744,14 +749,14 @@ class MainActivity : Activity() {
         refreshAvatar()
         applyTabs()
         resetIdle()
-        if (SetupActivity.done(this) && !Perms.isDefaultHome(this) && !prefs.getBoolean("asked_default_home", false)) {
-            prefs.edit().putBoolean("asked_default_home", true).apply()
-            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(I18n.resourceString(this, R.string.text_make_tvos_launcher_your_home_screen))
-                .setMessage(I18n.resourceString(this, R.string.text_the_home_button_on_the_remote_will_open))
-                .setPositiveButton(I18n.resourceString(this, R.string.text_make_home_screen)) { _, _ -> Perms.requestDefaultHome(this) }
-                .setNegativeButton(I18n.resourceString(this, R.string.text_not_now), null)
-                .show()
+        if (SetupActivity.done(this)
+            && readDefaultHomePromptState() == DefaultHomePromptState.NOT_SHOWN
+            && !Perms.isDefaultHome(this)
+        ) {
+            defaultHomePromptPending = true
+            maybeShowDefaultHomePrompt()
+        } else {
+            defaultHomePromptPending = false
         }
         handler.removeCallbacks(weatherTick)
         handler.post(weatherTick)
@@ -808,6 +813,125 @@ class MainActivity : Activity() {
         handler.removeCallbacks(idleRunnable)
         handler.removeCallbacks(lockIdleRunnable)
         if (idle) exitIdle()
+        if (isFinishing) {
+            defaultHomePromptPending = false
+            dismissDefaultHomeDialog()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        defaultHomeWindowFocused = hasFocus
+        if (hasFocus && defaultHomePromptPending) {
+            maybeShowDefaultHomePrompt()
+        }
+    }
+
+    private fun readDefaultHomePromptState(): DefaultHomePromptState {
+        val raw = prefs.getString(DefaultHomePromptState.PREF_STATE, null)
+        val legacyAsked = prefs.getBoolean(DefaultHomePromptState.LEGACY_KEY_ASKED, false)
+        val resolved = DefaultHomePromptState.resolveInitialState(raw, legacyAsked)
+        if ((raw.isNullOrBlank() || DefaultHomePromptState.entries.none { it.name == raw }) && legacyAsked) {
+            prefs.edit().putString(DefaultHomePromptState.PREF_STATE, resolved.name).apply()
+        }
+        return resolved
+    }
+
+    private fun persistDefaultHomePromptState(state: DefaultHomePromptState) {
+        prefs.edit()
+            .putString(DefaultHomePromptState.PREF_STATE, state.name)
+            .putBoolean(
+                DefaultHomePromptState.LEGACY_KEY_ASKED,
+                state != DefaultHomePromptState.NOT_SHOWN
+            )
+            .apply()
+    }
+
+    private fun isDeviceInteractive(): Boolean = try {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        pm?.isInteractive ?: true
+    } catch (_: Exception) {
+        true
+    }
+
+    private fun maybeShowDefaultHomePrompt() {
+        if (!defaultHomePromptPending) return
+        val currentState = readDefaultHomePromptState()
+        val isDefault = Perms.isDefaultHome(this)
+        if (currentState != DefaultHomePromptState.NOT_SHOWN || isDefault) {
+            defaultHomePromptPending = false
+            return
+        }
+        if (!DefaultHomePromptState.shouldShowPrompt(
+                state = currentState,
+                setupDone = SetupActivity.done(this),
+                isDefaultHome = isDefault,
+                isDialogShowing = defaultHomeDialog?.isShowing == true,
+                isFinishing = isFinishing,
+                isDestroyed = isDestroyed,
+                isResumed = resumed,
+                hasWindowFocus = defaultHomeWindowFocused && hasWindowFocus(),
+                isInteractive = isDeviceInteractive()
+            )
+        ) {
+            return
+        }
+        defaultHomeActionHandled = false
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(I18n.resourceString(this, R.string.text_make_tvos_launcher_your_home_screen))
+            .setMessage(I18n.resourceString(this, R.string.text_the_home_button_on_the_remote_will_open))
+            .setPositiveButton(I18n.resourceString(this, R.string.text_make_home_screen)) { _, _ ->
+                if (isFinishing || isDestroyed || activeInstance !== this || defaultHomeActionHandled) {
+                    return@setPositiveButton
+                }
+                val outcome = DefaultHomePromptState.onPositiveAction(readDefaultHomePromptState())
+                defaultHomeActionHandled = true
+                defaultHomePromptPending = false
+                persistDefaultHomePromptState(outcome.nextState)
+                dismissDefaultHomeDialog()
+                if (outcome.shouldRequestSettings) {
+                    Perms.requestDefaultHome(this)
+                }
+            }
+            .setNegativeButton(I18n.resourceString(this, R.string.text_not_now)) { _, _ ->
+                if (isFinishing || isDestroyed || activeInstance !== this || defaultHomeActionHandled) {
+                    return@setNegativeButton
+                }
+                defaultHomeActionHandled = true
+                defaultHomePromptPending = false
+                persistDefaultHomePromptState(DefaultHomePromptState.onNegativeAction())
+                dismissDefaultHomeDialog()
+            }
+            .setCancelable(true)
+            .create()
+        dialog.setOnCancelListener {
+            if (isFinishing || isDestroyed || activeInstance !== this || defaultHomeActionHandled) {
+                return@setOnCancelListener
+            }
+            defaultHomeActionHandled = true
+            defaultHomePromptPending = false
+            persistDefaultHomePromptState(DefaultHomePromptState.onCancelAction())
+            if (defaultHomeDialog === dialog) defaultHomeDialog = null
+        }
+        dialog.setOnDismissListener {
+            if (defaultHomeDialog === dialog) defaultHomeDialog = null
+        }
+        try {
+            defaultHomeDialog = dialog
+            defaultHomePromptPending = false
+            dialog.show()
+        } catch (_: Exception) {
+            if (defaultHomeDialog === dialog) defaultHomeDialog = null
+        }
+    }
+
+    private fun dismissDefaultHomeDialog() {
+        val d = defaultHomeDialog ?: return
+        defaultHomeDialog = null
+        try {
+            if (d.isShowing) d.dismiss()
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStop() {
@@ -862,6 +986,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        defaultHomePromptPending = false
+        dismissDefaultHomeDialog()
         if (activeInstance === this) activeInstance = null
         try { VoiceAssistantOverlay.dismiss() } catch (_: Exception) {}
         try { VoiceAssistantEngine.shutdownTts() } catch (_: Exception) {}
