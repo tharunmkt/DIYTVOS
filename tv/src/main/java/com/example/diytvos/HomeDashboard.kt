@@ -43,6 +43,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -5123,25 +5125,57 @@ object HomeDashboard {
         return card
     }
 
-    private fun httpGet(urlStr: String): String {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 7000
-                readTimeout = 7000
-                setRequestProperty("User-Agent", "tvOSLauncher/2.2 (Android TV)")
-                setRequestProperty("Accept", "application/json")
-            }
-            return BufferedReader(InputStreamReader(conn.inputStream, "UTF-8")).use { br ->
-                buildString {
-                    var line: String?
-                    while (br.readLine().also { line = it } != null) {
-                        append(line)
-                    }
-                }
-            }
-        } finally {
-            conn?.disconnect()
+    private fun httpGet(urlStr: String): String = homeDashboardHttpGet(urlStr)
+}
+
+// Provisional global response-size ceiling for HomeDashboard JSON API requests (2 MiB).
+internal const val HOME_DASHBOARD_MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
+internal const val HOME_DASHBOARD_HTTP_CONNECT_TIMEOUT_MS = 7000
+internal const val HOME_DASHBOARD_HTTP_READ_TIMEOUT_MS = 7000
+
+/**
+ * Streams UTF-8 bytes from [input] up to [maxBytes], throwing [IOException] immediately
+ * if the stream exceeds the byte limit. Does not rely on Content-Length and never returns
+ * truncated response text. Preserves raw line endings and UTF-8 replacement decoding.
+ */
+internal fun readBoundedUtf8(
+    input: InputStream,
+    maxBytes: Int = HOME_DASHBOARD_MAX_HTTP_RESPONSE_BYTES
+): String {
+    require(maxBytes >= 0) { "maxBytes must be non-negative" }
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    val limit = maxBytes.toLong()
+    var total = 0L
+    while (true) {
+        val read = input.read(buf)
+        if (read == -1) break
+        if (read == 0) continue
+        if (read.toLong() > limit - total) {
+            throw IOException("HTTP response exceeded maximum size of $maxBytes bytes")
         }
+        total += read.toLong()
+        out.write(buf, 0, read)
+    }
+    return String(out.toByteArray(), Charsets.UTF_8)
+}
+
+internal fun homeDashboardHttpGet(
+    urlStr: String,
+    maxBytes: Int = HOME_DASHBOARD_MAX_HTTP_RESPONSE_BYTES,
+    connectTimeoutMs: Int = HOME_DASHBOARD_HTTP_CONNECT_TIMEOUT_MS,
+    readTimeoutMs: Int = HOME_DASHBOARD_HTTP_READ_TIMEOUT_MS
+): String {
+    var conn: HttpURLConnection? = null
+    try {
+        conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            setRequestProperty("User-Agent", "tvOSLauncher/2.2 (Android TV)")
+            setRequestProperty("Accept", "application/json")
+        }
+        return conn.inputStream.use { readBoundedUtf8(it, maxBytes) }
+    } finally {
+        conn?.disconnect()
     }
 }
