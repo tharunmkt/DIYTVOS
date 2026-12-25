@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-files-path name="external_download" path="Download" />
-    <external-path name="external" path="." />
+    <files-path name="internal_downloads" path="downloads" />
+    <external-path name="external_movies" path="Movies" />
+    <external-path name="external_download_public" path="Download" />
+    <external-path name="external_music" path="Music" />
 </paths>
