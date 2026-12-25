@@ -5511,39 +5511,7 @@ class MainActivity : Activity() {
     }
 
     internal fun cleanMemory() {
-        val am = getSystemService(ActivityManager::class.java) ?: return
-        val appsList = recentApps()
-        if (appsList.isEmpty()) {
-            toast(I18n.resourceString(this, R.string.text_no_apps_to_close))
-            return
-        }
-        val before = availMem(am)
-        for (pkg in appsList) {
-            try {
-                am.killBackgroundProcesses(pkg)
-            } catch (_: Exception) {
-            }
-        }
-        val done = Runnable {
-            RecentAppsOverlay.markPackagesCleaned(this, appsList, null)
-            val freed = Math.max(0L, availMem(am) - before) / (1024L * 1024L)
-            updateMemoryBar()
-            HomeDashboard.notifyMemoryCleaned()
-            toast(
-                I18n.resourceString(
-                    this,
-                    if (freed > 0L) R.string.message_closed_apps_freed else R.string.message_closed_apps,
-                    appsList.size,
-                    freed
-                )
-            )
-        }
-        if (PowerService.instance != null) {
-            closeProfilePicker()
-            PowerService.forceStop(this, appsList) { handler.postDelayed(done, 600L) }
-        } else {
-            handler.postDelayed(done, 800L)
-        }
+        ControlPanelOverlay.cleanMemoryWithCallback(this, true)
     }
 
     internal fun availMem(am: ActivityManager): Long {

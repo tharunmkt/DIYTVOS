@@ -295,7 +295,10 @@ class PowerService : AccessibilityService() {
         unregisterVolumeLongPressListener()
         stopVolumeWatcher()
         stopAudioDumpVolumeWatcher()
-        if (instance == this) instance = null
+        if (instance === this) {
+            instance = null
+            finishForceStop(activeGen, ForceStopResult.DISCONNECTED, null)
+        }
         return super.onUnbind(intent)
     }
 
@@ -304,7 +307,10 @@ class PowerService : AccessibilityService() {
         unregisterVolumeChangedReceiver()
         stopVolumeWatcher()
         stopAudioDumpVolumeWatcher()
-        if (instance == this) instance = null
+        if (instance === this) {
+            instance = null
+            finishForceStop(activeGen, ForceStopResult.DISCONNECTED, null)
+        }
         val appCtx = applicationContext
         if (LocalAdb.shouldAutoRepairAccessibility(appCtx)) {
             LocalAdb.scheduleKeepAliveRepair(appCtx, 1000L)
@@ -1045,14 +1051,15 @@ class PowerService : AccessibilityService() {
                     "אילוץ עצירה", "עצירה בכפייה", "עצירה מאולצת"
                 )
                 if (stop != null) {
+                    val gen = activeGen
+                    if (gen == 0L) return
                     if (!stop.isEnabled) {
-                        advance()
+                        advance(gen)
                         return
                     }
                     stop.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     clickedStop = true
-                    handler.removeCallbacks(timeout)
-                    handler.postDelayed(timeout, 1500)
+                    scheduleTimeout(gen, 1500)
                     return
                 }
             }
@@ -1062,10 +1069,11 @@ class PowerService : AccessibilityService() {
                     "android:id/button1", "ok", "tamam", "force stop", "zorla durdur", "אישור"
                 )
                 if (ok != null && ok.isEnabled) {
+                    val gen = activeGen
+                    if (gen == 0L) return
                     ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                     clickedOk = true
-                    handler.removeCallbacks(timeout)
-                    handler.postDelayed(timeout, 250)
+                    scheduleTimeout(gen, 250)
                 }
             }
         } finally {
@@ -1085,16 +1093,28 @@ class PowerService : AccessibilityService() {
         var isPairingDialog: Boolean = false
     }
 
+    enum class ForceStopResult {
+        COMPLETED,
+        BUSY,
+        DISCONNECTED,
+        FAILED
+    }
+
     companion object {
         @JvmStatic @Volatile var instance: PowerService? = null
 
         @JvmStatic private val queue: MutableList<String> = ArrayList()
-        @JvmStatic private var onDone: Runnable? = null
+        @JvmStatic private var nextGen: Long = 0L
+        @JvmStatic private var activeGen: Long = 0L // 0L = idle, > 0L = active
+        @JvmStatic private var activeCallback: ((ForceStopResult) -> Unit)? = null
+        @JvmStatic private var activeTimeout: Runnable? = null
         @JvmStatic private var current: String? = null
         @JvmStatic private var clickedStop: Boolean = false
         @JvmStatic private var clickedOk: Boolean = false
         @JvmStatic val handler: Handler = Handler(Looper.getMainLooper())
-        @JvmStatic private val timeout: Runnable = Runnable { advance() }
+
+        @JvmStatic
+        internal fun isForceStopBusy(): Boolean = activeGen != 0L
 
         @JvmStatic @Volatile var lastForegroundAppPackage: String = ""
         @JvmStatic @Volatile var lastExternalForegroundPackage: String = ""
@@ -1388,31 +1408,118 @@ class PowerService : AccessibilityService() {
             return s != null && s.performGlobalAction(action)
         }
 
-        @JvmStatic
-        fun forceStop(c: Context, pkgs: List<String>, done: Runnable?) {
-            if (instance == null || pkgs.isEmpty()) {
-                done?.run()
-                return
-            }
-            queue.clear()
-            queue.addAll(pkgs)
-            onDone = done
-            next(c)
+        private fun cancelActiveTimeout() {
+            val task = activeTimeout
+            activeTimeout = null
+            if (task != null) handler.removeCallbacks(task)
         }
 
-        private fun next(c: Context?) {
-            handler.removeCallbacks(timeout)
-            if (queue.isEmpty() || instance == null) {
-                current = null
-                val r = onDone
-                onDone = null
-                if (c != null) {
-                    c.startActivity(
-                        Intent(c, MainActivity::class.java)
+        private fun scheduleTimeout(gen: Long, delayMs: Long) {
+            if (gen == 0L || gen != activeGen) return
+            cancelActiveTimeout()
+            val task = Runnable { advance(gen) }
+            activeTimeout = task
+            handler.postDelayed(task, delayMs)
+        }
+
+        private fun finishForceStop(
+            expectedGen: Long,
+            result: ForceStopResult,
+            returnHomeCtx: Context?
+        ) {
+            if (expectedGen == 0L || expectedGen != activeGen) return
+            cancelActiveTimeout()
+            val cb = activeCallback
+            activeCallback = null
+            current = null
+            queue.clear()
+            clickedStop = false
+            clickedOk = false
+            activeGen = 0L
+
+            if (result == ForceStopResult.COMPLETED && returnHomeCtx != null) {
+                try {
+                    returnHomeCtx.startActivity(
+                        Intent(returnHomeCtx, MainActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     )
+                } catch (_: Exception) {
                 }
-                r?.run()
+            }
+            cb?.invoke(result)
+        }
+
+        /**
+         * Owner-aware internal force-stop workflow. Must be called on the main Looper with a
+         * token previously acquired via [ControlPanelOverlay.tryAcquireCleanupToken].
+         * Never releases the caller's token; only reports one terminal [ForceStopResult].
+         */
+        @JvmStatic
+        internal fun forceStopWithOwnedToken(
+            c: Context,
+            pkgs: List<String>,
+            token: Long,
+            onResult: ((ForceStopResult) -> Unit)?
+        ) {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                handler.post { forceStopWithOwnedToken(c, pkgs, token, onResult) }
+                return
+            }
+            if (!ControlPanelOverlay.isCleanupTokenOwner(token) || activeGen != 0L) {
+                onResult?.invoke(ForceStopResult.FAILED)
+                return
+            }
+            if (instance == null) {
+                onResult?.invoke(ForceStopResult.DISCONNECTED)
+                return
+            }
+            if (pkgs.isEmpty()) {
+                onResult?.invoke(ForceStopResult.COMPLETED)
+                return
+            }
+            val gen = ++nextGen
+            activeGen = gen
+            activeCallback = onResult
+            queue.clear()
+            queue.addAll(pkgs)
+            current = null
+            next(c, gen)
+        }
+
+        /**
+         * Legacy direct force-stop entry point. Acquires and releases its own shared cleanup
+         * reservation token; invokes [done] only on [ForceStopResult.COMPLETED].
+         */
+        @JvmStatic
+        fun forceStop(c: Context, pkgs: List<String>, done: Runnable?) {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                handler.post { forceStop(c, pkgs, done) }
+                return
+            }
+            if (isForceStopBusy()) return
+            val token = ControlPanelOverlay.tryAcquireCleanupToken()
+            if (token == 0L) return
+            if (instance == null) {
+                ControlPanelOverlay.releaseCleanupToken(token)
+                return
+            }
+            forceStopWithOwnedToken(c, pkgs, token) { result ->
+                ControlPanelOverlay.releaseCleanupToken(token)
+                if (result == ForceStopResult.COMPLETED) {
+                    done?.run()
+                }
+            }
+        }
+
+        private fun next(c: Context?, gen: Long) {
+            if (gen == 0L || gen != activeGen) return
+            cancelActiveTimeout()
+            if (instance == null) {
+                finishForceStop(gen, ForceStopResult.DISCONNECTED, null)
+                return
+            }
+            if (queue.isEmpty()) {
+                finishForceStop(gen, ForceStopResult.COMPLETED, c)
                 return
             }
             current = queue.removeAt(0)
@@ -1423,14 +1530,20 @@ class PowerService : AccessibilityService() {
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$current"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 )
-                handler.postDelayed(timeout, 2500)
+                scheduleTimeout(gen, 2500)
             } catch (_: Exception) {
-                next(c)
+                next(c, gen)
             }
         }
 
-        private fun advance() {
-            instance?.let { next(it) }
+        private fun advance(gen: Long) {
+            if (gen == 0L || gen != activeGen) return
+            val svc = instance
+            if (svc == null) {
+                finishForceStop(gen, ForceStopResult.DISCONNECTED, null)
+            } else {
+                next(svc, gen)
+            }
         }
 
         private fun findButton(n: AccessibilityNodeInfo?, vararg needles: String): AccessibilityNodeInfo? {

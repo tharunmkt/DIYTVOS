@@ -5003,8 +5003,12 @@ object HomeDashboard {
         )
 
         var isCleaning = false
+        var cleanupGen = 0
         var statusOverrideUntilMs = 0L
         var animateNextBind = false
+        var pendingStatusMsg: String? = null
+        var pendingStatusColor: Int = 0
+        var pendingAnimateNextBind = false
 
         val bindRam = Runnable {
             val doAnim = animateNextBind
@@ -5036,6 +5040,9 @@ object HomeDashboard {
                     freeBadgeTv.text = freeStr
                 }
                 if (!isCleaning && System.currentTimeMillis() >= statusOverrideUntilMs) {
+                    statusOverrideUntilMs = 0L
+                    pendingStatusMsg = null
+                    pendingAnimateNextBind = false
                     statusTv.setTextColor(0xBBFFFFFF.toInt())
                     val hintStr = I18n.resourceString(host, R.string.widget_cleanup_tap_clean)
                     if (hintStr != statusTv.text.toString()) {
@@ -5044,6 +5051,11 @@ object HomeDashboard {
                 }
             } catch (_: Throwable) {
             }
+        }
+
+        val delayedBindRam = Runnable {
+            if (!card.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@Runnable
+            bindRam.run()
         }
 
         // Initial non-animated bind so card draws crisp immediately
@@ -5077,7 +5089,7 @@ object HomeDashboard {
 
         val periodicTick = object : Runnable {
             override fun run() {
-                if (!card.isAttachedToWindow) return
+                if (!card.isAttachedToWindow || host.isFinishing || host.isDestroyed) return
                 val active = MainActivity.activeInstance
                 if (!isCleaning && active != null && active.resumed) {
                     bindRam.run()
@@ -5087,38 +5099,100 @@ object HomeDashboard {
         }
         card.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
+                if (host.isFinishing || host.isDestroyed) return
                 sCleanupWidgetRefreshers[card] = bindRam
                 MAIN.removeCallbacks(periodicTick)
                 MAIN.postDelayed(periodicTick, 10000L)
+                MAIN.removeCallbacks(delayedBindRam)
+                if (statusOverrideUntilMs > 0L) {
+                    val remainingMs = (statusOverrideUntilMs + 100L) - System.currentTimeMillis()
+                    if (remainingMs > 0L) {
+                        val deferredMsg = pendingStatusMsg
+                        if (deferredMsg != null) {
+                            statusTv.setTextColor(pendingStatusColor)
+                            statusTv.text = deferredMsg
+                            pendingStatusMsg = null
+                        }
+                        if (pendingAnimateNextBind) {
+                            pendingAnimateNextBind = false
+                            animateNextBind = true
+                            bindRam.run()
+                        }
+                        MAIN.postDelayed(delayedBindRam, remainingMs)
+                    } else {
+                        pendingStatusMsg = null
+                        pendingAnimateNextBind = false
+                        statusOverrideUntilMs = 0L
+                        bindRam.run()
+                    }
+                } else {
+                    pendingStatusMsg = null
+                    pendingAnimateNextBind = false
+                }
             }
 
             override fun onViewDetachedFromWindow(v: View) {
                 sCleanupWidgetRefreshers.remove(card)
                 MAIN.removeCallbacks(periodicTick)
+                MAIN.removeCallbacks(delayedBindRam)
             }
         })
 
         card.setOnClickListener {
             if (isCleaning) return@setOnClickListener
+            val gen = ++cleanupGen
             isCleaning = true
+            pendingStatusMsg = null
+            pendingAnimateNextBind = false
             Clicks.select(host)
             statusTv.setTextColor(0xFF5EEAD4.toInt())
             statusTv.text = I18n.resourceString(host, R.string.widget_cleanup_cleaning)
 
-            ControlPanelOverlay.cleanMemoryWithCallback(host, false) { freedMb ->
+            ControlPanelOverlay.cleanMemoryWithResult(host, false, null) { result, freedMb ->
+                if (gen != cleanupGen) return@cleanMemoryWithResult
                 isCleaning = false
-                val msg = if (freedMb > 0L) {
-                    I18n.resourceString(host, R.string.widget_cleanup_freed_mb, freedMb.toInt())
-                } else {
-                    I18n.resourceString(host, R.string.widget_cleanup_optimized)
+                MAIN.removeCallbacks(delayedBindRam)
+
+                if (host.isFinishing || host.isDestroyed) {
+                    statusOverrideUntilMs = 0L
+                    pendingStatusMsg = null
+                    pendingAnimateNextBind = false
+                    return@cleanMemoryWithResult
+                }
+
+                val (msg, color) = when (result) {
+                    PowerService.ForceStopResult.COMPLETED -> {
+                        val m = if (freedMb > 0L) {
+                            I18n.resourceString(host, R.string.widget_cleanup_freed_mb, freedMb.toInt())
+                        } else {
+                            I18n.resourceString(host, R.string.widget_cleanup_optimized)
+                        }
+                        m to 0xFF34D399.toInt()
+                    }
+                    PowerService.ForceStopResult.BUSY ->
+                        "Cleanup already in progress" to 0xFFFBBF24.toInt()
+                    PowerService.ForceStopResult.DISCONNECTED ->
+                        "Cleanup interrupted" to 0xFFFBBF24.toInt()
+                    PowerService.ForceStopResult.FAILED ->
+                        "Cleanup unavailable" to 0xFFF87171.toInt()
                 }
                 statusOverrideUntilMs = System.currentTimeMillis() + 4500L
-                statusTv.setTextColor(0xFF34D399.toInt())
-                statusTv.text = msg
-                animateNextBind = true
-                bindRam.run()
-                Toast.makeText(host, msg, Toast.LENGTH_SHORT).show()
-                MAIN.postDelayed(bindRam, 4600L)
+                pendingStatusMsg = msg
+                pendingStatusColor = color
+                pendingAnimateNextBind = (result == PowerService.ForceStopResult.COMPLETED)
+
+                if (card.isAttachedToWindow) {
+                    statusTv.setTextColor(color)
+                    statusTv.text = msg
+                    pendingStatusMsg = null
+                    if (pendingAnimateNextBind) {
+                        pendingAnimateNextBind = false
+                        animateNextBind = true
+                        bindRam.run()
+                    }
+                    Toast.makeText(host, msg, Toast.LENGTH_SHORT).show()
+                    MAIN.postDelayed(delayedBindRam, 4600L)
+                }
             }
         }
 

@@ -193,8 +193,8 @@
     <string name="widget_cleanup_free_short" formatted="false">%1$s free</string>
     <string name="widget_cleanup_tap_clean">Tap to clean memory</string>
     <string name="widget_cleanup_cleaning">Cleaning memory…</string>
-    <string name="widget_cleanup_freed_mb" formatted="false">Freed %1$d MB</string>
-    <string name="widget_cleanup_optimized">Memory optimized</string>
+    <string name="widget_cleanup_freed_mb" formatted="false">Available RAM +%1$d MB</string>
+    <string name="widget_cleanup_optimized">Cleanup completed</string>
 
     <!-- Additional missing UI strings -->
     <string name="text_make_tvos_launcher_your_home_screen">Make tvOS Launcher your home screen</string>
@@ -229,8 +229,8 @@
     <string name="text_app_icon_updated">App icon updated</string>
     <string name="text_used_clean">% used</string>
     <string name="text_no_apps_to_close">No apps to close</string>
-    <string name="message_closed_apps_freed" formatted="false">Closed background apps, freed %1$s MB</string>
-    <string name="message_closed_apps" formatted="false">Closed background apps</string>
+    <string name="message_closed_apps_freed" formatted="false">Cleanup completed (available RAM +%2$s MB)</string>
+    <string name="message_closed_apps" formatted="false">Cleanup completed</string>
     <string name="text_not_connected_85d0dd">Not Connected</string>
     <string name="text_connected">Connected</string>
     <string name="status_on">On</string>

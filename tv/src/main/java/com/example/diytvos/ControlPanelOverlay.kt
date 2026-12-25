@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.Looper
 import android.widget.Toast
 import android.graphics.Color
 import android.graphics.Typeface
@@ -216,15 +217,73 @@ internal object ControlPanelOverlay {
         }
     }
 
+    private var nextCleanupGen: Long = 0L
+    private var activeCleanupGen: Long = 0L // 0L = idle, > 0L = active owner token
+
+    internal fun tryAcquireCleanupToken(): Long {
+        if (activeCleanupGen != 0L) return 0L
+        val token = ++nextCleanupGen
+        activeCleanupGen = token
+        return token
+    }
+
+    internal fun isCleanupTokenOwner(token: Long): Boolean =
+        token > 0L && activeCleanupGen == token
+
+    internal fun releaseCleanupToken(token: Long) {
+        if (token > 0L && activeCleanupGen == token) {
+            activeCleanupGen = 0L
+        }
+    }
+
     @JvmStatic
     fun cleanMemoryWithCallback(
         host: MainActivity,
         showToast: Boolean = false,
         onDone: ((Long) -> Unit)? = null
     ) {
+        cleanMemoryWithResult(host, showToast, onDone, null)
+    }
+
+    /**
+     * Best-effort cleanup workflow. Completes with [PowerService.ForceStopResult.COMPLETED]
+     * when the workflow reaches its terminal state (not confirmed process termination).
+     * Rejects with [PowerService.ForceStopResult.BUSY] before any cleanup work begins.
+     */
+    internal fun cleanMemoryWithResult(
+        host: MainActivity,
+        showToast: Boolean = false,
+        onDone: ((Long) -> Unit)? = null,
+        onResult: ((PowerService.ForceStopResult, Long) -> Unit)? = null
+    ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            host.handler.post { cleanMemoryWithResult(host, showToast, onDone, onResult) }
+            return
+        }
+        if (activeCleanupGen != 0L || PowerService.isForceStopBusy()) {
+            onResult?.invoke(PowerService.ForceStopResult.BUSY, 0L)
+            return
+        }
+        val token = tryAcquireCleanupToken()
+        if (token == 0L) {
+            onResult?.invoke(PowerService.ForceStopResult.BUSY, 0L)
+            return
+        }
+
+        var finished = false
+        fun finishOnce(result: PowerService.ForceStopResult, freedMb: Long) {
+            if (finished) return
+            finished = true
+            releaseCleanupToken(token)
+            onResult?.invoke(result, freedMb)
+            if (result == PowerService.ForceStopResult.COMPLETED) {
+                onDone?.invoke(freedMb)
+            }
+        }
+
         val am = host.getSystemService(ActivityManager::class.java)
         if (am == null) {
-            onDone?.invoke(0L)
+            finishOnce(PowerService.ForceStopResult.FAILED, 0L)
             return
         }
         val appsList = host.recentApps()
@@ -232,7 +291,7 @@ internal object ControlPanelOverlay {
             if (showToast) {
                 host.toast(I18n.resourceString(host, R.string.text_no_apps_to_close))
             }
-            onDone?.invoke(0L)
+            finishOnce(PowerService.ForceStopResult.COMPLETED, 0L)
             return
         }
         val before = host.availMem(am)
@@ -257,11 +316,17 @@ internal object ControlPanelOverlay {
                     )
                 )
             }
-            onDone?.invoke(freed)
+            finishOnce(PowerService.ForceStopResult.COMPLETED, freed)
         }
         if (PowerService.instance != null) {
             host.closeProfilePicker()
-            PowerService.forceStop(host, appsList) { host.handler.postDelayed(done, 600L) }
+            PowerService.forceStopWithOwnedToken(host, appsList, token) { result ->
+                if (result == PowerService.ForceStopResult.COMPLETED) {
+                    host.handler.postDelayed(done, 600L)
+                } else {
+                    finishOnce(result, 0L)
+                }
+            }
         } else {
             host.handler.postDelayed(done, 800L)
         }
