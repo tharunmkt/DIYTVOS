@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="present_pairing.xml" />
+    <exclude domain="sharedpref" path="clean.xml" />
+    <exclude domain="file" path="backups/" />
+    <exclude domain="file" path="downloads/" />
+    <exclude domain="external" path="Download/" />
+</full-backup-content>

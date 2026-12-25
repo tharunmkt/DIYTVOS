@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="present_pairing.xml" />
+        <exclude domain="sharedpref" path="clean.xml" />
+        <exclude domain="file" path="backups/" />
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="external" path="Download/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="present_pairing.xml" />
+        <exclude domain="sharedpref" path="clean.xml" />
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="external" path="Download/" />
+    </device-transfer>
+</data-extraction-rules>
