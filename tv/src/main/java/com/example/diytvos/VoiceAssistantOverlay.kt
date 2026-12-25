@@ -10,7 +10,9 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -21,6 +23,7 @@ import androidx.core.content.ContextCompat
 
 object VoiceAssistantOverlay {
 
+    private const val TAG = "DIYTVOS_VoiceOverlay"
     const val REQ_RECORD_AUDIO = 101
 
     private var activeOverlay: View? = null
@@ -172,6 +175,7 @@ object VoiceAssistantOverlay {
         }
 
         val retryBtn = TextView(host).apply {
+            id = View.generateViewId()
             text = "Retry"
             ControlPanelOverlay.applyScaledTextSp(this, 14f)
             setTextColor(Color.WHITE)
@@ -196,6 +200,7 @@ object VoiceAssistantOverlay {
         }
 
         val closeBtn = TextView(host).apply {
+            id = View.generateViewId()
             text = "Cancel"
             ControlPanelOverlay.applyScaledTextSp(this, 14f)
             setTextColor(Color.WHITE)
@@ -219,6 +224,42 @@ object VoiceAssistantOverlay {
                 applyBtnVisual(v, hasFocus)
             }
         }
+
+        retryBtn.nextFocusLeftId = retryBtn.id
+        retryBtn.nextFocusRightId = closeBtn.id
+        retryBtn.nextFocusUpId = retryBtn.id
+        retryBtn.nextFocusDownId = retryBtn.id
+
+        closeBtn.nextFocusLeftId = retryBtn.id
+        closeBtn.nextFocusRightId = closeBtn.id
+        closeBtn.nextFocusUpId = closeBtn.id
+        closeBtn.nextFocusDownId = closeBtn.id
+
+        val horizontalKeyListener = View.OnKeyListener { view, keyCode, event ->
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val target = if (view.id == retryBtn.id && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                            closeBtn
+                        } else if (view.id == closeBtn.id && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                            retryBtn
+                        } else {
+                            null
+                        }
+                        if (target != null && target.isAttachedToWindow && target.isFocusable && target.isEnabled && target.visibility == View.VISIBLE) {
+                            target.requestFocus()
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> true
+                else -> false
+            }
+        }
+        retryBtn.setOnKeyListener(horizontalKeyListener)
+        closeBtn.setOnKeyListener(horizontalKeyListener)
 
         actionRow.addView(retryBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = (12 * density).toInt() })
         actionRow.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -266,7 +307,7 @@ object VoiceAssistantOverlay {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(host)
 
                 speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                    private fun isSessionValid(): Boolean = currentSessionId == sessionAtStart && activeOverlay != null
+                    private fun isSessionValid(): Boolean = currentSessionId == sessionAtStart && activeOverlay === container
 
                     override fun onReadyForSpeech(params: Bundle?) {
                         if (!isSessionValid()) return
@@ -289,8 +330,10 @@ object VoiceAssistantOverlay {
 
                     override fun onError(error: Int) {
                         if (!isSessionValid()) return
-                        statusTv.text = "Could not hear command"
-                        transcriptTv.text = "Tap Retry or speak again"
+                        val (symbolic, userMessage) = describeSpeechError(error)
+                        Log.w(TAG, "SpeechRecognizer onError: code=$error ($symbolic)")
+                        statusTv.text = userMessage
+                        transcriptTv.text = "Tap Retry or press Back to close"
                         applyMicScale(1f, 200L)
                     }
 
@@ -327,13 +370,13 @@ object VoiceAssistantOverlay {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, VoiceAssistantEngine.getVoiceLanguage(host))
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 }
                 speechRecognizer?.startListening(intent)
             } catch (e: Exception) {
-                if (currentSessionId == sessionAtStart && activeOverlay != null) {
+                Log.w(TAG, "SpeechRecognizer startListening failed: ${e.javaClass.simpleName}", e)
+                if (currentSessionId == sessionAtStart && activeOverlay === container) {
                     statusTv.text = "Voice recognition error"
-                    transcriptTv.text = e.localizedMessage ?: "Service unavailable"
+                    transcriptTv.text = "Tap Retry or press Back to close"
                 }
             }
         }
@@ -344,9 +387,33 @@ object VoiceAssistantOverlay {
 
         host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         activeOverlay = container
-        closeBtn.requestFocus()
+        container.post {
+            if (activeOverlay === container &&
+                closeBtn.isAttachedToWindow &&
+                closeBtn.isFocusable &&
+                closeBtn.isEnabled &&
+                closeBtn.visibility == View.VISIBLE &&
+                !host.isFinishing &&
+                !host.isDestroyed
+            ) {
+                closeBtn.requestFocus()
+            }
+        }
 
         startListening()
+    }
+
+    private fun describeSpeechError(error: Int): Pair<String, String> = when (error) {
+        SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO" to "Microphone audio error — check TV mic"
+        SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT" to "Voice recognition error — tap Retry"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ERROR_INSUFFICIENT_PERMISSIONS" to "Microphone permission required"
+        SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK" to "Network error — check connection"
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ERROR_NETWORK_TIMEOUT" to "Network timeout — tap Retry"
+        SpeechRecognizer.ERROR_NO_MATCH -> "ERROR_NO_MATCH" to "Could not recognize speech — tap Retry"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "ERROR_RECOGNIZER_BUSY" to "Speech service busy — tap Retry"
+        SpeechRecognizer.ERROR_SERVER -> "ERROR_SERVER" to "Speech service unavailable — tap Retry"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ERROR_SPEECH_TIMEOUT" to "No speech detected — tap Retry"
+        else -> "ERROR_$error" to "Could not hear command — tap Retry"
     }
 
     @JvmStatic
