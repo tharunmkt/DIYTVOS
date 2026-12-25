@@ -10,9 +10,11 @@ import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.Surface;
@@ -88,7 +90,8 @@ public class PresentationActivity extends Activity implements AdminServer.Gatewa
     String activeWebpageSlideId, scrollStartedFor;
     double nextPauseY, lastScrollY;
     int stalledTicks;
-    long backPressedAt;
+    final DoublePressBackGuard backGuard = new DoublePressBackGuard();
+    private Object backCallback;
     int videoW, videoH;
     String videoFit = Model.CONTAIN;
 
@@ -103,6 +106,7 @@ public class PresentationActivity extends Activity implements AdminServer.Gatewa
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        registerBackCallbackIfSupported();
         Presenter.ensureRunning(this);
         if (Presenter.keepAwake(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -119,6 +123,8 @@ public class PresentationActivity extends Activity implements AdminServer.Gatewa
 
     @Override
     protected void onDestroy() {
+        unregisterBackCallbackIfSupported();
+        backGuard.reset();
         Presenter.detach(this);
         handler.removeCallbacksAndMessages(null);
         releaseVideo();
@@ -347,17 +353,67 @@ public class PresentationActivity extends Activity implements AdminServer.Gatewa
             case KeyEvent.KEYCODE_MENU:
                 showConnection(CONNECTION_PANEL_HIDE_MS);
                 return true;
-            case KeyEvent.KEYCODE_BACK:
-                long now = System.currentTimeMillis();
-                if (now - backPressedAt < 2500) {
-                    finish();
-                } else {
-                    backPressedAt = now;
-                    badge(I18n.resourceString(PresentationActivity.this, R.string.text_press_back_again_to_exit));
-                }
-                return true;
             default:
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                    handleBackPress();
+                    return true;
+                }
                 return super.dispatchKeyEvent(e);
+        }
+    }
+
+    void handleBackPress() {
+        if (isFinishing() || isDestroyed()) return;
+        if (backGuard.onBackPress(SystemClock.elapsedRealtime())) {
+            finish();
+        } else {
+            badge(I18n.resourceString(PresentationActivity.this, R.string.text_press_back_again_to_exit));
+        }
+    }
+
+    private void registerBackCallbackIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
+            android.window.OnBackInvokedCallback cb = this::handleBackPress;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    cb
+            );
+            backCallback = cb;
+        }
+    }
+
+    private void unregisterBackCallbackIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
+            try {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (android.window.OnBackInvokedCallback) backCallback
+                );
+            } catch (Exception ignored) {
+            }
+            backCallback = null;
+        }
+    }
+
+    /** Monotonic 2500 ms double-press Back exit guard (safe against wall-clock changes and boot time < 2500 ms). */
+    public static final class DoublePressBackGuard {
+        public static final long WINDOW_MS = 2500L;
+        private boolean armed = false;
+        private long lastPressElapsedMs = 0L;
+
+        public synchronized boolean onBackPress(long nowElapsedMs) {
+            if (armed && nowElapsedMs >= lastPressElapsedMs && (nowElapsedMs - lastPressElapsedMs) < WINDOW_MS) {
+                armed = false;
+                lastPressElapsedMs = 0L;
+                return true;
+            }
+            armed = true;
+            lastPressElapsedMs = nowElapsedMs;
+            return false;
+        }
+
+        public synchronized void reset() {
+            armed = false;
+            lastPressElapsedMs = 0L;
         }
     }
 

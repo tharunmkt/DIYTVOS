@@ -459,6 +459,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        registerBackCallbackIfSupported()
         val prev = activeInstance
         if (prev != null && prev !== this && !prev.isFinishing) {
             prev.finish()
@@ -987,6 +988,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unregisterBackCallbackIfSupported()
         super.onDestroy()
         defaultHomePromptPending = false
         dismissDefaultHomeDialog()
@@ -4288,11 +4290,17 @@ class MainActivity : Activity() {
                     if (down) focusTop()
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BACK -> {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (down) focusIndex(Math.min(focusedIndex, Math.max(1, currentDockCols) - 1))
                     return true
                 }
-                else -> return false
+                else -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && k == KeyEvent.KEYCODE_BACK) {
+                        if (down) focusIndex(Math.min(focusedIndex, Math.max(1, currentDockCols) - 1))
+                        return true
+                    }
+                    return false
+                }
             }
         }
         if (f === switcher) {
@@ -4319,7 +4327,7 @@ class MainActivity : Activity() {
                     if (down) ccButton.requestFocus()
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BACK -> {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (down) {
                         if (heroActive) {
                             heroRequested = true
@@ -4330,7 +4338,20 @@ class MainActivity : Activity() {
                     }
                     return true
                 }
-                else -> return false
+                else -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && k == KeyEvent.KEYCODE_BACK) {
+                        if (down) {
+                            if (heroActive) {
+                                heroRequested = true
+                                shelfView.requestFocus()
+                            } else {
+                                focusIndex(Math.min(focusedIndex, Math.max(1, currentDockCols) - 1))
+                            }
+                        }
+                        return true
+                    }
+                    return false
+                }
             }
         }
         if (f === classicWeatherButton || f === refreshButton || f === searchButton || f === ccButton || f === avatarView) {
@@ -4379,12 +4400,18 @@ class MainActivity : Activity() {
                     if (down) focusTop()
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BACK -> {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (down) focusBelowStatus()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT -> return true
-                else -> return false
+                else -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && k == KeyEvent.KEYCODE_BACK) {
+                        if (down) focusBelowStatus()
+                        return true
+                    }
+                    return false
+                }
             }
         }
         val dashIdx = classicDashboardCards.indexOf(f)
@@ -4399,9 +4426,15 @@ class MainActivity : Activity() {
                         if (down) HomeDashboard.moveActiveWidget(this, 1)
                         return true
                     }
-                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (down) HomeDashboard.endMovingWidget(this)
                         return true
+                    }
+                    else -> {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && k == KeyEvent.KEYCODE_BACK) {
+                            if (down) HomeDashboard.endMovingWidget(this)
+                            return true
+                        }
                     }
                 }
             }
@@ -5032,7 +5065,7 @@ class MainActivity : Activity() {
         if (pickerLayer != null && menuLayer == null) {
             val pk = ev.keyCode
             val pd = ev.action == KeyEvent.ACTION_DOWN
-            if (pk == KeyEvent.KEYCODE_BACK) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && pk == KeyEvent.KEYCODE_BACK) {
                 if (!pd) closeProfilePicker()
                 return true
             }
@@ -5091,11 +5124,17 @@ class MainActivity : Activity() {
                     if (down) moveTo(moveIndex + cols)
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE -> {
                     if (down) endMove()
                     return true
                 }
-                else -> return super.dispatchKeyEvent(ev)
+                else -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && k == KeyEvent.KEYCODE_BACK) {
+                        if (down) endMove()
+                        return true
+                    }
+                    return super.dispatchKeyEvent(ev)
+                }
             }
         }
         if (k == KeyEvent.KEYCODE_MENU) {
@@ -5105,7 +5144,7 @@ class MainActivity : Activity() {
             }
             return true
         }
-        if (k == KeyEvent.KEYCODE_BACK) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && k == KeyEvent.KEYCODE_BACK) {
             if (!down) {
                 if (folderMode) exitFolder()
                 else goTop()
@@ -5113,6 +5152,138 @@ class MainActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(ev)
+    }
+
+    // ---------------------------------------------------------------- back navigation (API 33+)
+
+    private var backCallback: Any? = null
+
+    private fun registerBackCallbackIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
+            val cb = android.window.OnBackInvokedCallback {
+                if (!isFinishing && !isDestroyed) {
+                    handleBackNavigation()
+                }
+            }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb
+            )
+            backCallback = cb
+        }
+    }
+
+    private fun unregisterBackCallbackIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cb = backCallback as? android.window.OnBackInvokedCallback
+            if (cb != null) {
+                try {
+                    onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+                } catch (_: Exception) {
+                }
+                backCallback = null
+            }
+        }
+    }
+
+    internal fun currentBackState(): BackState {
+        val f = currentFocus
+        return BackState(
+            voiceOverlayShowing = VoiceAssistantOverlay.isShowing(),
+            aiOverlayShowing = AiAssistantOverlay.isShowing(),
+            controlPanelShowing = ControlPanelOverlay.isShowing(),
+            pickerLayerOpen = pickerLayer != null,
+            menuLayerOpen = menuLayer != null,
+            widgetMoveActive = HomeDashboard.isMovingWidget(),
+            tileMoveActive = moveIndex >= 0,
+            shelfFocused = f === shelfView,
+            switcherFocused = f === switcher,
+            weatherCardFocused = f === weatherCard,
+            folderMode = folderMode
+        )
+    }
+
+    internal fun handleBackNavigation() {
+        when (BackNavigationPolicy.resolveBackAction(currentBackState())) {
+            BackAction.DISMISS_VOICE_OVERLAY -> {
+                VoiceAssistantOverlay.dismiss()
+                dialogManager.restoreFocusSafe(null)
+            }
+            BackAction.DISMISS_AI_OVERLAY -> {
+                AiAssistantOverlay.dismiss()
+                dialogManager.restoreFocusSafe(null)
+            }
+            BackAction.DISMISS_CONTROL_PANEL -> {
+                ControlPanelOverlay.dismissTopmost()
+                if (!ControlPanelOverlay.isShowing()) {
+                    dialogManager.restoreFocusSafe(null)
+                }
+            }
+            BackAction.CLOSE_PROFILE_PICKER -> closeProfilePicker()
+            BackAction.CLOSE_MENU -> closeMenu()
+            BackAction.END_WIDGET_MOVE -> HomeDashboard.endMovingWidget(this)
+            BackAction.END_TILE_MOVE -> endMove()
+            BackAction.HERO_SHELF_FOCUS_DOCK -> focusIndex(Math.min(focusedIndex, Math.max(1, currentDockCols) - 1))
+            BackAction.HERO_SWITCHER_FOCUS_SHELF_OR_DOCK -> {
+                val heroActive = shelfView.isFocusable && !folderMode
+                if (heroActive) {
+                    heroRequested = true
+                    shelfView.requestFocus()
+                } else {
+                    focusIndex(Math.min(focusedIndex, Math.max(1, currentDockCols) - 1))
+                }
+            }
+            BackAction.HERO_WEATHER_FOCUS_BELOW_STATUS -> focusBelowStatus()
+            BackAction.EXIT_FOLDER -> exitFolder()
+            BackAction.GO_TOP -> goTop()
+        }
+    }
+
+    internal enum class BackAction {
+        DISMISS_VOICE_OVERLAY,
+        DISMISS_AI_OVERLAY,
+        DISMISS_CONTROL_PANEL,
+        CLOSE_PROFILE_PICKER,
+        CLOSE_MENU,
+        END_WIDGET_MOVE,
+        END_TILE_MOVE,
+        HERO_SHELF_FOCUS_DOCK,
+        HERO_SWITCHER_FOCUS_SHELF_OR_DOCK,
+        HERO_WEATHER_FOCUS_BELOW_STATUS,
+        EXIT_FOLDER,
+        GO_TOP
+    }
+
+    internal data class BackState(
+        val voiceOverlayShowing: Boolean = false,
+        val aiOverlayShowing: Boolean = false,
+        val controlPanelShowing: Boolean = false,
+        val pickerLayerOpen: Boolean = false,
+        val menuLayerOpen: Boolean = false,
+        val widgetMoveActive: Boolean = false,
+        val tileMoveActive: Boolean = false,
+        val shelfFocused: Boolean = false,
+        val switcherFocused: Boolean = false,
+        val weatherCardFocused: Boolean = false,
+        val folderMode: Boolean = false
+    )
+
+    internal object BackNavigationPolicy {
+        @JvmStatic
+        fun resolveBackAction(state: BackState): BackAction = when {
+            state.voiceOverlayShowing -> BackAction.DISMISS_VOICE_OVERLAY
+            state.aiOverlayShowing -> BackAction.DISMISS_AI_OVERLAY
+            state.controlPanelShowing -> BackAction.DISMISS_CONTROL_PANEL
+            state.pickerLayerOpen && !state.menuLayerOpen -> BackAction.CLOSE_PROFILE_PICKER
+            state.menuLayerOpen -> BackAction.CLOSE_MENU
+            state.widgetMoveActive -> BackAction.END_WIDGET_MOVE
+            state.tileMoveActive -> BackAction.END_TILE_MOVE
+            state.shelfFocused -> BackAction.HERO_SHELF_FOCUS_DOCK
+            state.switcherFocused -> BackAction.HERO_SWITCHER_FOCUS_SHELF_OR_DOCK
+            state.weatherCardFocused -> BackAction.HERO_WEATHER_FOCUS_BELOW_STATUS
+            state.folderMode -> BackAction.EXIT_FOLDER
+            else -> BackAction.GO_TOP
+        }
     }
 
     // ---------------------------------------------------------------- apps
