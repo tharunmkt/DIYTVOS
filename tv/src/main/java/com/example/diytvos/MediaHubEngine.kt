@@ -285,7 +285,7 @@ object MediaHubEngine {
             try {
                 FileProvider.getUriForFile(c, "${c.packageName}.fileprovider", f)
             } catch (_: Exception) {
-                Uri.fromFile(f)
+                return false
             }
         }
 
