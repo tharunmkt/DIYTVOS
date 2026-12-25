@@ -1954,13 +1954,25 @@ internal object ControlPanelOverlay {
             content.addView(backupHeader)
 
             addActionPill(host, content, "💾 Create Configuration Backup Now", Runnable {
-                val f = CloudEngine.createBackup(host, "Manual Backup")
-                if (f != null && f.exists()) {
-                    host.toast("Backup created: ${f.name}")
-                } else {
-                    host.toast("Backup creation failed")
+                CloudEngine.createBackupAsync(host, "Manual Backup") { f ->
+                    if (f != null && f.exists()) {
+                        host.toast("Backup created: ${f.name}")
+                    } else {
+                        host.toast("Backup creation failed")
+                    }
+                    populate.run()
                 }
-                populate.run()
+            })
+
+            addActionPill(host, content, "📤 Export Backup to External Storage (SAF)", Runnable {
+                CloudEngine.launchBackupExport(host, Runnable { populate.run() })
+            })
+
+            addActionPill(host, content, "📥 Import Backup from External Storage (SAF)", Runnable {
+                CloudEngine.launchBackupImport(host, Runnable {
+                    PinnedAppsManager.invalidateCache()
+                    host.reload(null)
+                })
             })
 
             addActionPill(host, content, "🔄 Restore Previous Configuration Backup", Runnable {
@@ -1997,37 +2009,81 @@ internal object ControlPanelOverlay {
     }
 
     private fun showBackupRestoreDialog(host: MainActivity) {
-        showSubSettingsDialog(host, "Restore Configuration Backup") { content, populate ->
-            val backups = CloudEngine.listBackups(host)
-
-            val headerTv = TextView(host).apply {
-                text = "AVAILABLE BACKUPS (${backups.size}):\n(Restoring will save a pre-restore safety backup first)"
-                applyScaledTextSp(this, 13f)
+        showSubSettingsDialog(host, "Restore Configuration Backup") { content, _ ->
+            val loadingTv = TextView(host).apply {
+                text = "Loading validated local backups..."
+                applyScaledTextSp(this, 14f)
                 setTextColor(Color.LTGRAY)
                 setPadding(0, 0, 0, 12)
             }
-            content.addView(headerTv)
+            content.addView(loadingTv)
 
-            if (backups.isEmpty()) {
-                val emptyTv = TextView(host).apply {
-                    text = "No previous configuration backups found."
-                    applyScaledTextSp(this, 14f)
-                    setTextColor(Color.WHITE)
-                    setPadding(0, 0, 0, 16)
+            CloudEngine.listBackupsAsync(host) { backups ->
+                if (host.isFinishing || host.isDestroyed || !content.isAttachedToWindow) return@listBackupsAsync
+                content.removeAllViews()
+
+                val headerTv = TextView(host).apply {
+                    text = "AVAILABLE BACKUPS (${backups.size}):\n(Restoring requires confirmation and saves a verified recovery backup first)"
+                    applyScaledTextSp(this, 13f)
+                    setTextColor(Color.LTGRAY)
+                    setPadding(0, 0, 0, 12)
                 }
-                content.addView(emptyTv)
-            } else {
-                for ((m, f) in backups) {
-                    val label = "💾 ${m.dateString}\nModel: ${m.deviceModel} | App: v${m.versionName}\nSize: ${f.length() / 1024} KB | File: ${f.name}"
-                    addActionPill(host, content, label, Runnable {
-                        val ok = CloudEngine.restoreBackup(host, f)
-                        if (ok) {
-                            host.toast("Configuration restored! Reloading...")
-                            host.reload(null)
-                        } else {
-                            host.toast("Restore failed")
-                        }
-                    })
+                content.addView(headerTv)
+
+                if (backups.isEmpty()) {
+                    val emptyTv = TextView(host).apply {
+                        text = "No previous configuration backups found."
+                        applyScaledTextSp(this, 14f)
+                        setTextColor(Color.WHITE)
+                        setPadding(0, 0, 0, 16)
+                    }
+                    content.addView(emptyTv)
+                } else {
+                    var restoreInFlight = false
+                    for ((m, f) in backups) {
+                        val label = "💾 ${m.dateString}\nModel: ${m.deviceModel} | App: v${m.versionName} | Schema v${m.schemaVersion}\nSize: ${f.length() / 1024} KB | File: ${f.name}"
+                        addActionPill(host, content, label, Runnable {
+                            if (restoreInFlight) {
+                                host.toast("Restore already in progress.")
+                                return@Runnable
+                            }
+                            val confirmDlg = android.app.AlertDialog.Builder(host, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                                .setTitle("Confirm Local Restore")
+                                .setMessage(
+                                    "${m.dateString}\n" +
+                                        "App: v${m.versionName} | Device: ${m.deviceModel} | Schema v${m.schemaVersion}\n" +
+                                        "File: ${f.name}\n\n" +
+                                        "This will replace your current configuration. A verified recovery backup will be created first."
+                                )
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Restore Backup") { _, _ ->
+                                    if (restoreInFlight) return@setPositiveButton
+                                    restoreInFlight = true
+                                    host.toast("Creating recovery backup and restoring...")
+                                    CloudEngine.restoreBackupAsync(host, f) { res ->
+                                        restoreInFlight = false
+                                        if (host.isFinishing || host.isDestroyed) return@restoreBackupAsync
+                                        if (res.success) {
+                                            PinnedAppsManager.invalidateCache()
+                                            host.toast("Configuration restored! Reloading...")
+                                            host.reload(null)
+                                        } else {
+                                            val errDlg = android.app.AlertDialog.Builder(host, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                                                .setTitle(if (res.recoveryRequired) "Recovery Required" else "Restore Failed")
+                                                .setMessage(res.errorMessage ?: "Restore failed.")
+                                                .setPositiveButton("OK", null)
+                                                .create()
+                                            CloudEngine.showTrackedDialog(host, errDlg)
+                                        }
+                                    }
+                                }
+                                .create()
+                            CloudEngine.showTrackedDialog(host, confirmDlg)
+                        })
+                    }
+                    content.post {
+                        findFirstFocusable(content)?.requestFocus()
+                    }
                 }
             }
         }

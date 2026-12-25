@@ -739,6 +739,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SetupActivity::class.java))
             return
         }
+        CloudEngine.checkPendingRestoreJournal(this)
         PowerService.syncCaffeine(this)
         if (PowerService.isCaffeineEnabled(this) || !getSharedPreferences("screensaver", MODE_PRIVATE).getBoolean("allow", true)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -970,6 +971,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (CloudEngine.onActivityResult(this, requestCode, resultCode, data)) return
         if (CustomMedia.onActivityResult(requestCode, resultCode, data)) return
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
@@ -994,6 +996,7 @@ class MainActivity : Activity() {
         try { SmartHomeEngine.cancelDiscovery() } catch (_: Exception) {}
         try { AiAssistantOverlay.dismiss() } catch (_: Exception) {}
         try { ControlPanelOverlay.cancelBackgroundJobs() } catch (_: Exception) {}
+        try { CloudEngine.onActivityDestroy(this) } catch (_: Exception) {}
         pkgReceiver?.let { unregisterReceiver(it) }
         netCallback?.let { cb ->
             try {
