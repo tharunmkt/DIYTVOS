@@ -2316,6 +2316,9 @@ internal object ControlPanelOverlay {
             }
             content.addView(dynamicActions)
             var installActionContainer: LinearLayout? = null
+            var checkGen = 0L
+            var activeTag: String? = null
+            var activeDownloadUrl: String? = null
 
             fun rewireDialogFocus() {
                 var p: android.view.ViewParent? = content.parent
@@ -2326,6 +2329,11 @@ internal object ControlPanelOverlay {
             }
 
             addActionPill(host, content, "🔍 Check for Updates (GitHub Releases)", Runnable {
+                if (updateDownloadJob?.isActive == true) {
+                    host.toast("Download in progress — check again after it finishes")
+                    return@Runnable
+                }
+                val myCheckGen = ++checkGen
                 statusTv.text = "Fetching latest releases from GitHub..."
                 updateCheckJob?.cancel()
                 updateCheckJob = overlayScope.launch {
@@ -2337,8 +2345,11 @@ internal object ControlPanelOverlay {
                         null
                     }
                     if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                    if (myCheckGen != checkGen || updateDownloadJob?.isActive == true) return@launch
                     dynamicActions.removeAllViews()
                     installActionContainer = null
+                    activeTag = null
+                    activeDownloadUrl = null
                     if (rel != null) {
                         val hasUpdate = UpdateCenterEngine.hasNewerVersion(host, rel)
                         val apkUrl = rel.compatibleApkUrl
@@ -2348,15 +2359,23 @@ internal object ControlPanelOverlay {
                                 "Release Notes:\n${rel.body.take(300)}"
 
                         if (!apkUrl.isNullOrEmpty()) {
-                            addActionPill(host, dynamicActions, "⬇️ Download Compatible APK (${rel.tagName})", Runnable {
+                            activeTag = rel.tagName
+                            activeDownloadUrl = apkUrl
+                            val downloadTag = rel.tagName
+                            val downloadUrl = apkUrl
+                            val downloadGen = myCheckGen
+                            addActionPill(host, dynamicActions, "⬇️ Download Compatible APK ($downloadTag)", Runnable {
                                 if (updateDownloadJob?.isActive == true) {
                                     host.toast("Update download already in progress")
+                                    return@Runnable
+                                }
+                                if (downloadGen != checkGen || downloadTag != activeTag || downloadUrl != activeDownloadUrl) {
                                     return@Runnable
                                 }
                                 statusTv.text = "Downloading update APK from GitHub..."
                                 updateDownloadJob = overlayScope.launch {
                                     val downloaded = try {
-                                        UpdateCenterEngine.downloadApk(host, apkUrl) { pct ->
+                                        UpdateCenterEngine.downloadApk(host, downloadUrl) { pct ->
                                             if (statusTv.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
                                                 statusTv.text = "Downloading APK: $pct%"
                                             }
@@ -2367,6 +2386,7 @@ internal object ControlPanelOverlay {
                                         null
                                     }
                                     if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                                    if (downloadGen != checkGen || downloadTag != activeTag || downloadUrl != activeDownloadUrl) return@launch
                                     val installBox = installActionContainer ?: LinearLayout(host).apply {
                                         orientation = LinearLayout.VERTICAL
                                         dynamicActions.addView(this)

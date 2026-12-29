@@ -143,14 +143,14 @@ class DialogManager(private val activity: MainActivity) {
 
         if (panel != null) {
             val topMargin = activity.dp(58)
-            val fallbackMaxH = (activity.screenH - activity.dp(100)).coerceAtLeast(activity.dp(250))
-            val dockClearTop = activity.sceneHome?.dockClearTopPx
-            val availableAboveDock = if (dockClearTop != null) {
-                dockClearTop - topMargin - activity.dp(12)
-            } else {
-                fallbackMaxH
-            }
-            val maxH = availableAboveDock.coerceIn(activity.dp(200), fallbackMaxH)
+            val maxH = computeControlCenterMaxHeight(
+                screenH = activity.screenH,
+                topMargin = topMargin,
+                fallbackMaxMargin = activity.dp(100),
+                fallbackMinH = activity.dp(250),
+                dockGap = activity.dp(12),
+                dockClearTop = activity.sceneHome?.dockClearTopPx
+            )
             val plp = panel.layoutParams as? FrameLayout.LayoutParams
                 ?: FrameLayout.LayoutParams(
                     activity.dp(380),
@@ -981,5 +981,21 @@ class DialogManager(private val activity: MainActivity) {
         menuLayer = null
         activity.root.removeView(ml)
         restoreFocusSafe(null)
+    }
+
+    companion object {
+        internal fun computeControlCenterMaxHeight(
+            screenH: Int,
+            topMargin: Int,
+            fallbackMaxMargin: Int,
+            fallbackMinH: Int,
+            dockGap: Int,
+            dockClearTop: Int?
+        ): Int {
+            val fallbackMaxH = (screenH - fallbackMaxMargin).coerceAtLeast(fallbackMinH)
+            if (dockClearTop == null) return fallbackMaxH
+            val availableAboveDock = (dockClearTop - topMargin - dockGap).coerceAtLeast(0)
+            return availableAboveDock.coerceAtMost(fallbackMaxH)
+        }
     }
 }
