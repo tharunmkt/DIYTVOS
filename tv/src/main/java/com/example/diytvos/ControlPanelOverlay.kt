@@ -507,21 +507,6 @@ internal object ControlPanelOverlay {
                 setOnClickListener {
                     action?.run()
                 }
-
-                setOnFocusChangeListener { v, hasFocus ->
-                    val bg = v.background as? GradientDrawable
-                    if (bg != null) {
-                        if (hasFocus) {
-                            bg.setColor(Color.argb(210, 37, 99, 235))
-                            bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
-                            applyFocusScale(host, v, 1.04f)
-                        } else {
-                            bg.setColor(Color.argb(40, 255, 255, 255))
-                            bg.setStroke(0, Color.TRANSPARENT)
-                            applyFocusScale(host, v, 1f)
-                        }
-                    }
-                }
             }
 
             row.addView(
@@ -563,10 +548,18 @@ internal object ControlPanelOverlay {
             tv.nextFocusDownId = downId
 
             tv.setOnFocusChangeListener { v, hasFocus ->
-                v.setBackgroundColor(
-                    if (hasFocus) Color.argb(110, 60, 130, 255)
-                    else Color.argb(45, 255, 255, 255)
-                )
+                val bg = v.background as? GradientDrawable
+                if (bg != null) {
+                    if (hasFocus) {
+                        bg.setColor(Color.argb(210, 37, 99, 235))
+                        bg.setStroke((2f * unit).toInt(), Color.argb(255, 147, 197, 253))
+                        applyFocusScale(host, v, 1.04f)
+                    } else {
+                        bg.setColor(Color.argb(40, 255, 255, 255))
+                        bg.setStroke(0, Color.TRANSPARENT)
+                        applyFocusScale(host, v, 1f)
+                    }
+                }
                 if (hasFocus) {
                     v.post {
                         val rowView = v.parent as? View ?: return@post
@@ -2318,6 +2311,20 @@ internal object ControlPanelOverlay {
             }
             content.addView(statusTv)
 
+            val dynamicActions = LinearLayout(host).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            content.addView(dynamicActions)
+            var installActionContainer: LinearLayout? = null
+
+            fun rewireDialogFocus() {
+                var p: android.view.ViewParent? = content.parent
+                while (p != null && p !is ScrollView) {
+                    p = p.parent
+                }
+                (p as? ScrollView)?.let { wireVerticalFocus(content, it) }
+            }
+
             addActionPill(host, content, "🔍 Check for Updates (GitHub Releases)", Runnable {
                 statusTv.text = "Fetching latest releases from GitHub..."
                 updateCheckJob?.cancel()
@@ -2330,6 +2337,8 @@ internal object ControlPanelOverlay {
                         null
                     }
                     if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                    dynamicActions.removeAllViews()
+                    installActionContainer = null
                     if (rel != null) {
                         val hasUpdate = UpdateCenterEngine.hasNewerVersion(host, rel)
                         val apkUrl = rel.compatibleApkUrl
@@ -2339,7 +2348,7 @@ internal object ControlPanelOverlay {
                                 "Release Notes:\n${rel.body.take(300)}"
 
                         if (!apkUrl.isNullOrEmpty()) {
-                            addActionPill(host, content, "⬇️ Download Compatible APK (${rel.tagName})", Runnable {
+                            addActionPill(host, dynamicActions, "⬇️ Download Compatible APK (${rel.tagName})", Runnable {
                                 if (updateDownloadJob?.isActive == true) {
                                     host.toast("Update download already in progress")
                                     return@Runnable
@@ -2358,10 +2367,16 @@ internal object ControlPanelOverlay {
                                         null
                                     }
                                     if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                                    val installBox = installActionContainer ?: LinearLayout(host).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        dynamicActions.addView(this)
+                                        installActionContainer = this
+                                    }
+                                    installBox.removeAllViews()
                                     if (downloaded != null && downloaded.exists()) {
                                         downloadedApkFile = downloaded
                                         statusTv.text = "Download complete: ${downloaded.name} (${downloaded.length() / 1024} KB).\nTap Install Update below."
-                                        addActionPill(host, content, "📦 Install Downloaded Update", Runnable {
+                                        addActionPill(host, installBox, "📦 Install Downloaded Update", Runnable {
                                             val res = UpdateCenterEngine.installApk(host, downloaded)
                                             statusTv.text = res
                                         })
@@ -2371,12 +2386,14 @@ internal object ControlPanelOverlay {
                                             statusTv.text = UpdateCenterEngine.userMessage(failure)
                                         }
                                     }
+                                    rewireDialogFocus()
                                 }
                             })
                         }
                     } else {
                         statusTv.text = "No published official release found on GitHub or network error."
                     }
+                    rewireDialogFocus()
                 }
             })
 
@@ -2803,9 +2820,11 @@ internal object ControlPanelOverlay {
 
         root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+        val dialogW = host.dp(500f).coerceAtMost((host.screenW * 0.88f).toInt())
+        val dialogH = (host.screenH * 0.90f).toInt()
         val container = FrameLayout(host).apply {
             setBackgroundColor(Color.argb(180, 0, 0, 0))
-            addView(root, FrameLayout.LayoutParams(580, (host.screenH * 0.85f).toInt(), Gravity.CENTER))
+            addView(root, FrameLayout.LayoutParams(dialogW, dialogH, Gravity.CENTER))
             setOnClickListener {
                 showPersonalizationHubDialog(host)
             }

@@ -19,8 +19,6 @@ import android.view.animation.Interpolator
 import android.widget.FrameLayout
 import android.widget.Toast
 import java.io.File
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import org.json.JSONObject
 
 fun drawEthernet(c: Canvas, s: Int, color: Int) {}
@@ -360,9 +358,6 @@ val MainActivity.menuLayer: ViewGroup?
     get() = null
 
 fun MainActivity.cwEnabled(): Boolean = true
-
-val MainActivity.io: ExecutorService
-    get() = Executors.newSingleThreadExecutor()
 
 val MainActivity.handler: Handler
     get() = Handler(Looper.getMainLooper())
