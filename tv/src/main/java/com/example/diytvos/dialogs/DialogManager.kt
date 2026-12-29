@@ -61,6 +61,7 @@ class DialogManager(private val activity: MainActivity) {
 
     internal var pickerLayer: FrameLayout? = null
     internal var pickerCells: List<View>? = null
+    internal var pickerCols: Int = 0
     internal var menuLayer: FrameLayout? = null
     internal var popoverReturn: View? = null
     internal var weatherOpen: Boolean = false
@@ -88,7 +89,7 @@ class DialogManager(private val activity: MainActivity) {
         popoverReturn = if (Scenes.isScenesLook(activity)) activity.sceneHome?.moonBtn ?: activity.ccButton else activity.ccButton
         val layer = FrameLayout(activity)
         layer.isClickable = true
-        layer.clipChildren = false
+        layer.clipChildren = true
         val blurryBg = ControlPanelOverlay.isBlurryBgMode(activity)
         if (blurryBg) {
             addBlurredBackdrop(layer, 0x80000000.toInt())
@@ -141,14 +142,22 @@ class DialogManager(private val activity: MainActivity) {
         )
 
         if (panel != null) {
-            val maxH = (activity.screenH - activity.dp(100)).coerceAtLeast(activity.dp(250))
+            val topMargin = activity.dp(58)
+            val fallbackMaxH = (activity.screenH - activity.dp(100)).coerceAtLeast(activity.dp(250))
+            val dockClearTop = activity.sceneHome?.dockClearTopPx
+            val availableAboveDock = if (dockClearTop != null) {
+                dockClearTop - topMargin - activity.dp(12)
+            } else {
+                fallbackMaxH
+            }
+            val maxH = availableAboveDock.coerceIn(activity.dp(200), fallbackMaxH)
             val plp = panel.layoutParams as? FrameLayout.LayoutParams
                 ?: FrameLayout.LayoutParams(
                     activity.dp(380),
                     maxH
                 )
             plp.gravity = Gravity.TOP or Gravity.END
-            plp.topMargin = activity.dp(58)
+            plp.topMargin = topMargin
             plp.rightMargin = activity.dockOuter
             plp.height = maxH
             panel.layoutParams = plp
@@ -158,6 +167,7 @@ class DialogManager(private val activity: MainActivity) {
         activity.root.addView(layer, activity.match())
         pickerLayer = layer
         pickerCells = cells
+        pickerCols = 2
         layer.alpha = 0f
         panel?.translationY = -activity.dp(10).toFloat()
         layer.animate().alpha(1f).setDuration(200).withEndAction {
@@ -630,6 +640,7 @@ class DialogManager(private val activity: MainActivity) {
         releaseSearch()
         pickerLayer = null
         pickerCells = null
+        pickerCols = 0
         weatherOpen = false
         restoreUnderOverlay()
         if (activity.weatherCard.windowToken != null) {
@@ -647,6 +658,7 @@ class DialogManager(private val activity: MainActivity) {
         activity.root.removeView(pl)
         pickerLayer = null
         pickerCells = null
+        pickerCols = 0
         weatherOpen = false
         if (activity.weatherCard.windowToken != null) {
             activity.weatherCard.alpha = activity.weatherAlpha()
@@ -711,7 +723,11 @@ class DialogManager(private val activity: MainActivity) {
             pc[0].requestFocus()
             return
         }
-        val cols = if (pc.size >= 4 && pc.size <= 6) 2 else pc.size
+        val cols = when {
+            pickerCols > 0 -> pickerCols
+            pc.size in 4..6 -> 2
+            else -> pc.size
+        }
         val step = when (k) {
             KeyEvent.KEYCODE_DPAD_LEFT -> -1
             KeyEvent.KEYCODE_DPAD_RIGHT -> 1

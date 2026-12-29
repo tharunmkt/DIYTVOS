@@ -512,7 +512,7 @@ internal class SceneHome(val host: MainActivity) {
         moonBtn!!.minimumWidth = mSize
     }
 
-    private val dockClearTopPx: Int
+    internal val dockClearTopPx: Int
         get() {
             var rows =
                 if (dockRowTileIndices.isEmpty()) getDockRows(host) else dockRowTileIndices.size

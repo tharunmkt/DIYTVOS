@@ -357,6 +357,8 @@ internal object ControlPanelOverlay {
             isFocusable = false
             isVerticalScrollBarEnabled = true
             overScrollMode = View.OVER_SCROLL_ALWAYS
+            clipChildren = true
+            clipToPadding = true
             setBackgroundColor(Color.argb(220, 20, 25, 38))
         }
 
@@ -364,6 +366,8 @@ internal object ControlPanelOverlay {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
             isFocusable = false
+            clipChildren = true
+            clipToPadding = true
         }
 
         container.addView(
