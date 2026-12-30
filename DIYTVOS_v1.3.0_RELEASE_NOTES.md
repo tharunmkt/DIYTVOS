@@ -1,7 +1,7 @@
-# DIYTVOS v1.3.0 — Android TV Launcher Release (DRAFT)
+# DIYTVOS v1.3.0 — Android TV Launcher Release
 
-> **Status:** **Draft release notes — not yet published.** No `v1.3.0` Git tag or GitHub Release has been created.  
-> **Prepared from:** `development/v1.3.0` (`4f0e01152aedcc022558aa988bc0c5770dc86ef9`)  
+> **Status:** Final release notes prepared; `v1.3.0` Git tag and GitHub Release publication are pending separate authorization.  
+> **Prepared from:** `development/v1.3.0` (`d7cecea963ebcf2728b470573e90a135b6cea882`)  
 > **Release baseline:** `v1.2.0` (`84227ade5e382da2c31c9349096c156d3c519432`)
 
 ## Version Metadata
@@ -22,7 +22,10 @@ DIYTVOS v1.3.0 is a stability, navigation, and reliability update built on top o
 
 ---
 
-## What Changed Since v1.2.0 (`84227ad..4f0e011`)
+## What Changed Since v1.2.0 (`84227ad..d7cecea`)
+
+### Release Metadata (`d7cecea`)
+- Updated `versionCode` `4` → `5` and `versionName` `1.2.0` → `1.3.0` in `tv/build.gradle.kts`.
 
 ### User-Facing Improvements
 - **Search & App Catalog overlay reliability:** Opening the Search/App Catalog overlay from the top bar no longer crashes on Android TV.
@@ -54,12 +57,27 @@ DIYTVOS v1.3.0 is a stability, navigation, and reliability update built on top o
 
 ## Testing & Validation Summary
 
-- **Automated JVM tests:** `11` suites, `128` tests, `0` failures, `0` errors, `0` skipped.
-- **Target hardware tested:** TCL / UnionTV — Android 9 (API 28), ARMv7 (`armeabi-v7a`), `1280×720 @ 213 dpi`, ~1.4 GB RAM.
-- **Physical validation highlights (on `development/v1.3.0` builds prior to this version bump):**
-  - Phase 31 (`259ff1f` build): Search overlay `5/5` open/navigate/Back-dismiss cycles PASS; Ambient Mode `1/1` open/dismiss cycle PASS; `0` crashes, `0` ANRs, `0` missing `ViewTree` owner exceptions.
-  - Phase 46 (`4f0e011` build): In-place `adb install -r` update PASS, normal app launch (`Prime Video`) & return PASS, Control Center recovery/D-pad/zero stale launch dim PASS, `0` crashes, `0` ANRs, `firstInstallTime` (`2026-12-29 19:46:46`) and default HOME preserved.
-- **Note:** A release-candidate APK with `versionCode 5` / `versionName 1.3.0` has **not yet been built or installed**.
+- **Phase 49 — Automated tests & compilation:**
+  - `11` JVM test suites, `128` tests, `0` failures, `0` errors, `0` skipped.
+  - Debug and release Kotlin compilation passed.
+- **Phase 52 — Release APK build & cryptographic verification:**
+  - Release APK build succeeded.
+  - APK size: `10,066,214` bytes.
+  - SHA-256: `7F8575CC8157E7CAAD124B9AF6C6855BD475B52E875EB2F5807DC67D698CDE79`.
+  - Release signing verification passed (`com.example.diytvos`, `versionCode 5`, `versionName 1.3.0`, `minSdk 28`, `targetSdk 37`, universal ABIs).
+- **Phase 53 — Physical TCL validation (`TCL / UnionTV`, Android 9 / API 28, ARMv7 `armeabi-v7a`, `1280×720 @ 213 dpi`):**
+  - Actual v1.3.0 release APK installed in place via `adb install -r`.
+  - Application UID (`10076`), data directory (`/data/user/0/com.example.diytvos`), `firstInstallTime` (`2026-12-29 19:46:46`), and default HOME remained preserved.
+  - Installed APK SHA-256 matched the Phase 52 candidate exactly.
+  - Home launcher and `Prime Video` launch/return passed.
+  - Control Center opening, scrolling, and clipping passed for the single-row dock configuration.
+  - Search overlay passed `2` open/close cycles and D-pad navigation.
+  - Ambient Mode passed `1` open/dismiss cycle.
+  - Update Center UI smoke test passed (displayed `Installed Version: 1.3.0 (Build 5)`).
+  - Cloud & Accounts / Backup UI smoke test passed.
+  - Logcat recorded `0` fatal exceptions, `0` ANRs, `0` `ActivityNotFoundException`, `0` `SecurityException`, `0` `ViewTree*Owner` exceptions, and `0` `NoClassDefFoundError` / `IllegalAccessError` errors.
+  - Two background `adj 700` process stops occurred while `Prime Video` was foregrounded; these were classified as normal background stops, not crashes.
+- **Earlier pre-bump branch checks:** Phase 31 (`259ff1f` build: Search `5/5`, Ambient `1/1`, `0` crashes/ANRs/owner exceptions) and Phase 46 (`4f0e011` build: `adb install -r`, `Prime Video` launch/return, Control Center recovery, `0` crashes/ANRs).
 
 ---
 
@@ -78,7 +96,8 @@ DIYTVOS v1.3.0 is a stability, navigation, and reliability update built on top o
 - **Missing-app launch Toast (`4f0e011`):** Source implementation, commit, and independent audit are complete, and normal app launch/recovery passed on TCL. Exact runtime observation of the null-intent Toast remains unverified because no safe non-launchable package trigger was available without modifying installed packages.
 - **API 33+ predictive Back:** Source API gating and JVM tests are in place; runtime predictive Back gesture validation on an API 33+ device/emulator remains pending.
 - **Multi-row & scaled dock (`R-01`):** Geometry unit tests and single-row TCL validation exist; physical two-row and three-row scaled dock validation remains pending.
-- **Ambient Mode & Search reuse:** Ambient Mode was physically exercised for one cycle in Phase 31 (not repeated), and Search's already-open update path was not separately triggered from the top-bar UI.
+- **Ambient Mode & Search reuse:** Ambient Mode passed one cycle in Phase 31 and one additional cycle in Phase 53; repeated stress-cycle testing remains outstanding. Search's already-open update path was not separately triggered from the top-bar UI.
+- **Prayer Times overlay transparency:** The Prayer Times overlay has a minor backdrop-transparency issue in which underlying Home widget text is slightly visible behind the `Maghrib`/`Isha` rows. This is a non-blocking visual polish item.
 
 ---
 
