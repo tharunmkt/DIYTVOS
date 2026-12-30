@@ -2468,10 +2468,10 @@ internal class SceneHome(val host: MainActivity) {
         card.orientation = LinearLayout.VERTICAL
         card.clipChildren = true
         card.clipToPadding = true
-        val glass = LiquidGlass(
-            dp(24f), -0x47e7e5de, host.glassSource, host.screenW, host.screenH, host.unit
+        val glass = MainActivity.LiquidGlass(
+            dp(24f).toFloat(), -0x47e7e5de, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        glass.lens = dp(10f)
+        glass.lens = dp(10f).toFloat()
         glass.rimStrength = 0.45f
         card.background = glass
         card.outlineProvider = host.roundedOutline(floatArrayOf(dp(24f).toFloat()))
@@ -3575,10 +3575,10 @@ internal class SceneHome(val host: MainActivity) {
         card.clipToPadding = true
         val pad = dp(8f)
         card.setPadding(pad, pad, pad, pad)
-        val glass = LiquidGlass(
-            dp(18f), -0x42e3e7e2, host.glassSource, host.screenW, host.screenH, host.unit
+        val glass = MainActivity.LiquidGlass(
+            dp(18f).toFloat(), -0x42e3e7e2, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        glass.lens = dp(7f)
+        glass.lens = dp(7f).toFloat()
         card.background = glass
 
         val rows: MutableList<View> = ArrayList()
@@ -3762,10 +3762,10 @@ internal class SceneHome(val host: MainActivity) {
         card.orientation = LinearLayout.VERTICAL
         val pad = dp(20f)
         card.setPadding(pad, pad, pad, pad)
-        val glass = LiquidGlass(
-            dp(22f), -0x47e7e7e0, host.glassSource, host.screenW, host.screenH, host.unit
+        val glass = MainActivity.LiquidGlass(
+            dp(22f).toFloat(), -0x47e7e7e0, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        glass.lens = dp(8f)
+        glass.lens = dp(8f).toFloat()
         card.background = glass
         card.elevation = dp(24f).toFloat()
 
