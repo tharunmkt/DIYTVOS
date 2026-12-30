@@ -3397,8 +3397,9 @@ object HomeDashboard {
     private fun showPrayerDialog(host: MainActivity, onUpdated: Runnable?) {
         val d = createNativeGlassDialog(host)
         val panel = createModalContainer(host, dp(host, 520))
-        // Higher-opacity backdrop scoped only to Prayer Times to prevent Home widget text bleed.
-        panel.background = LiquidGlass(
+        // Use MainActivity.LiquidGlass directly (top-level SceneStubs.LiquidGlass is a no-op GradientDrawable stub)
+        // with higher opacity scoped only to Prayer Times so underlying dimmed widgets do not bleed through.
+        panel.background = MainActivity.LiquidGlass(
             dp(host, 24).toFloat(),
             0xE8181A22.toInt(),
             host.glassSource,
@@ -3406,7 +3407,7 @@ object HomeDashboard {
             host.screenH,
             host.unit
         ).apply {
-            lens = dp(host, 10)
+            lens = dp(host, 10).toFloat()
             rimStrength = 0.45f
         }
         val pd = getCachedOrFallbackPrayer(host)
