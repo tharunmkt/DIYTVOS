@@ -694,7 +694,9 @@ object Weather {
         e.remove(K_CACHE_AT).apply()
         if (HomeDashboard.isPrayerLocationAuto(c)) {
             HomeDashboard.invalidatePrayerCache(c)
-            HomeDashboard.fetchPrayerTimes(c, true, null)
+            if (HomeDashboard.isEnabled(c) && HomeDashboard.isWidgetPrayerEnabled(c)) {
+                HomeDashboard.fetchPrayerTimes(c, true, null)
+            }
         }
     }
 

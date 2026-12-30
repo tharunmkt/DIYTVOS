@@ -1114,6 +1114,30 @@ internal object ControlPanelOverlay {
                     host.reload(null)
                     populate.run()
                 }),
+                Triple("Top Media Widget", HomeDashboard.isWidgetTopMediaEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetTopMediaEnabled(host)
+                    HomeDashboard.setWidgetEnabledById(host, HomeDashboard.WIDGET_TOP_MEDIA, next)
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Now in Cinemas Widget", HomeDashboard.isWidgetCinemasEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetCinemasEnabled(host)
+                    HomeDashboard.setWidgetEnabledById(host, HomeDashboard.WIDGET_CINEMAS, next)
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Calendar Widget", HomeDashboard.isWidgetCalendarEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetCalendarEnabled(host)
+                    HomeDashboard.setWidgetEnabledById(host, HomeDashboard.WIDGET_CALENDAR, next)
+                    host.reload(null)
+                    populate.run()
+                }),
+                Triple("Cleanup Widget", HomeDashboard.isWidgetCleanupEnabled(host), Runnable {
+                    val next = !HomeDashboard.isWidgetCleanupEnabled(host)
+                    HomeDashboard.setWidgetEnabledById(host, HomeDashboard.WIDGET_CLEANUP, next)
+                    host.reload(null)
+                    populate.run()
+                }),
                 Triple("Contextual Widget Order", HomeDashboard.isContextualOrderEnabled(host), Runnable {
                     val next = !HomeDashboard.isContextualOrderEnabled(host)
                     HomeDashboard.setContextualOrderEnabled(host, next)
