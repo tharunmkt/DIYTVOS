@@ -194,16 +194,16 @@ internal object ControlPanelOverlay {
 
     @JvmStatic
     fun dismissInputsOverlay() {
-        val view = inputsOverlay ?: return
+        val view = inputsOverlay
+        inputsOverlay = null
+        overlayWindowManager = null
+        if (view == null) return
 
         try {
             val parent = view.parent as? android.view.ViewGroup
             parent?.removeView(view)
         } catch (_: Exception) {
         }
-
-        inputsOverlay = null
-        overlayWindowManager = null
     }
 
     @JvmStatic
