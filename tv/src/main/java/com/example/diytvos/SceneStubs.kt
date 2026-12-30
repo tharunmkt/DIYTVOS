@@ -119,19 +119,27 @@ object Perms {
         for (action in actions) {
             try {
                 context.startActivity(
-                    android.content.Intent(action)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    Intent(action)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
                 return
             } catch (_: android.content.ActivityNotFoundException) {
             } catch (_: SecurityException) {
             }
         }
-        android.widget.Toast.makeText(
-            context.applicationContext,
-            "Default Home settings unavailable on this device",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
+        val appContext = context.applicationContext ?: context
+        val showFailureToast = Runnable {
+            Toast.makeText(
+                appContext,
+                "Unable to open Android Settings. Set DIYTVOS as your default launcher from system Settings.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            showFailureToast.run()
+        } else {
+            Handler(Looper.getMainLooper()).post(showFailureToast)
+        }
     }
     @JvmStatic fun listenerSupported(context: Context): Boolean = false
     @JvmStatic fun requestListener(context: Context) {}

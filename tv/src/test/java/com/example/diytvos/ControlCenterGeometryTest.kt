@@ -77,4 +77,37 @@ class ControlCenterGeometryTest {
         )
         assertEquals((screenH - dp(100f)).coerceAtLeast(dp(250f)), maxH)
     }
+
+    @Test
+    fun zeroOrNegativeAvailableSpaceClampsToZero() {
+        val screenH = 720
+        val topMargin = dp(58f)
+        val dockGap = dp(12f)
+        val exactBoundary = DialogManager.computeControlCenterMaxHeight(
+            screenH, topMargin, dp(100f), dp(250f), dockGap, dockClearTop = topMargin + dockGap
+        )
+        assertEquals(0, exactBoundary)
+
+        val negativeSpace = DialogManager.computeControlCenterMaxHeight(
+            screenH, topMargin, dp(100f), dp(250f), dockGap, dockClearTop = topMargin + dockGap - 40
+        )
+        assertEquals(0, negativeSpace)
+    }
+
+    @Test
+    fun availableSpaceExceedingFallbackClampsToFallbackMaxH() {
+        val screenH = 720
+        val topMargin = dp(58f)
+        val fallbackMaxMargin = dp(100f)
+        val fallbackMinH = dp(250f)
+        val dockGap = dp(12f)
+        val expectedFallback = (screenH - fallbackMaxMargin).coerceAtLeast(fallbackMinH)
+        val dockTop = screenH
+        assertTrue(dockTop - topMargin - dockGap > expectedFallback)
+
+        val maxH = DialogManager.computeControlCenterMaxHeight(
+            screenH, topMargin, fallbackMaxMargin, fallbackMinH, dockGap, dockClearTop = dockTop
+        )
+        assertEquals(expectedFallback, maxH)
+    }
 }

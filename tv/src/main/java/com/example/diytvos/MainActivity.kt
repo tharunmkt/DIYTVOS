@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
@@ -80,6 +81,7 @@ import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -151,7 +153,7 @@ import kotlinx.coroutines.delay
  * architecture while hosting Compose screens (AmbientModeScreen and DIYTVOSHome) via ComposeView
  * and retaining MainActivity.kt's category grouping, search/filter, and visibility toggle features.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
     internal class AppEntry {
         var key: String? = null
@@ -4965,6 +4967,7 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- keys
 
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(ev: KeyEvent?): Boolean {
         if (composeCatalogActive) {
             if (ev != null && ev.keyCode == KeyEvent.KEYCODE_BACK && ev.action == KeyEvent.ACTION_UP) {
