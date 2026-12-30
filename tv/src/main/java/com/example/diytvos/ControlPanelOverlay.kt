@@ -1063,6 +1063,7 @@ internal object ControlPanelOverlay {
     }
 
     private fun showHomeScreenSettingsDialog(host: MainActivity) {
+        var pendingFocusPrefix: String? = null
         showSubSettingsDialog(host, "Home Screen & Widgets") { content, populate ->
             val p = host.getSharedPreferences("home_dashboard_prefs", Context.MODE_PRIVATE)
             val widgets = listOf(
@@ -1147,7 +1148,34 @@ internal object ControlPanelOverlay {
             )
 
             for ((label, state, action) in widgets) {
-                addActionPill(host, content, "$label: ${if (state) "ON" else "OFF"}", action)
+                val prefix = "$label: "
+                addActionPill(host, content, "$prefix${if (state) "ON" else "OFF"}", Runnable {
+                    pendingFocusPrefix = prefix
+                    action.run()
+                })
+            }
+
+            val restorePrefix = pendingFocusPrefix
+            if (restorePrefix != null) {
+                pendingFocusPrefix = null
+                val target = findFocusableByPrefix(content, restorePrefix) ?: findFirstFocusable(content)
+                if (target != null) {
+                    val activeOverlay = personalizationOverlay
+                    content.post {
+                        if (activeOverlay != null &&
+                            personalizationOverlay === activeOverlay &&
+                            content.isAttachedToWindow &&
+                            target.isAttachedToWindow &&
+                            target.isFocusable &&
+                            target.isEnabled &&
+                            target.visibility == View.VISIBLE &&
+                            !host.isFinishing &&
+                            !host.isDestroyed
+                        ) {
+                            target.requestFocus()
+                        }
+                    }
+                }
             }
         }
     }
@@ -2716,6 +2744,24 @@ internal object ControlPanelOverlay {
         return null
     }
 
+    private fun findFocusableByPrefix(view: View, prefix: String): View? {
+        if (view is TextView &&
+            view.isFocusable &&
+            view.visibility == View.VISIBLE &&
+            view.isEnabled &&
+            view.text?.toString()?.startsWith(prefix) == true
+        ) {
+            return view
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findFocusableByPrefix(view.getChildAt(i), prefix)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
     private fun wireVerticalFocus(content: LinearLayout, sv: ScrollView) {
         val focusables = ArrayList<View>()
         for (i in 0 until content.childCount) {
@@ -2841,7 +2887,11 @@ internal object ControlPanelOverlay {
                         !host.isFinishing &&
                         !host.isDestroyed
                     ) {
-                        val target = (if (focusedLabel != null) findFocusableByLabel(content, focusedLabel) else null)
+                        val target = (if (focusedLabel != null) {
+                            findFocusableByLabel(content, focusedLabel)
+                                ?: focusedLabel.substringBeforeLast(": ", "").takeIf { it.isNotEmpty() && it != focusedLabel }
+                                    ?.let { prefix -> findFocusableByPrefix(content, "$prefix: ") }
+                        } else null)
                             ?: findFirstFocusable(content)
                             ?: root
                         content.post {
