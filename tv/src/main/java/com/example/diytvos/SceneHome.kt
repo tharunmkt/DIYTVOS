@@ -1374,10 +1374,10 @@ internal class SceneHome(val host: MainActivity) {
         card.isClickable = true
 
         val r = dp(15f).toFloat()
-        val glass = LiquidGlass(
+        val glass = MainActivity.LiquidGlass(
             r, 0x5C1E141C, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        glass.lens = dp(6f)
+        glass.lens = dp(6f).toFloat()
         glass.rimStrength = 0.42f
         card.background = glass
 
