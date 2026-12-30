@@ -1804,10 +1804,10 @@ object HomeDashboard {
             }
         }
         val r = dp(host, 15).toFloat()
-        val glass = LiquidGlass(
+        val glass = MainActivity.LiquidGlass(
             r, 0x5C1E141C, host.glassSource, host.screenW, host.screenH, host.unit
         ).apply {
-            lens = dp(host, 6)
+            lens = dp(host, 6).toFloat()
             rimStrength = 0.42f
         }
         card.background = glass
