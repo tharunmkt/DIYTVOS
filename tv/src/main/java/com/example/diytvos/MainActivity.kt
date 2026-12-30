@@ -1529,6 +1529,9 @@ class MainActivity : ComponentActivity() {
                 clearLaunchDim()
                 toast(I18n.resourceString(this, R.string.message_cannot_open_app, label ?: packageName))
             }
+        } else {
+            clearLaunchDim()
+            toast(I18n.resourceString(this, R.string.message_cannot_open_app, label ?: packageName))
         }
     }
 
