@@ -1706,10 +1706,10 @@ internal class SceneHome(val host: MainActivity) {
         val padV = dp(10f)
         dockBox!!.setPadding(padH, padV, padH, padV)
 
-        val dockGlass = LiquidGlass(
-            dp(23f), 0x541E141C, host.glassSource, host.screenW, host.screenH, host.unit
+        val dockGlass = MainActivity.LiquidGlass(
+            dp(23f).toFloat(), 0x541E141C, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        dockGlass.lens = dp(10f)
+        dockGlass.lens = dp(10f).toFloat()
         dockGlass.rimStrength = 0.38f
         dockBox!!.background = dockGlass
 
