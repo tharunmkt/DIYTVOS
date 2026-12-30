@@ -252,10 +252,10 @@ internal class SceneHome(val host: MainActivity) {
         whoBar!!.gravity = Gravity.CENTER_VERTICAL
         val pad = dp(3f)
         whoBar!!.setPadding(pad, pad, pad, pad)
-        val whoGlass = LiquidGlass(
-            dp(22f), 0x6614161C, host.glassSource, host.screenW, host.screenH, host.unit
+        val whoGlass = MainActivity.LiquidGlass(
+            dp(22f).toFloat(), 0x6614161C, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        whoGlass.lens = dp(5f)
+        whoGlass.lens = dp(5f).toFloat()
         whoGlass.rimStrength = 0.45f
         whoBar!!.background = whoGlass
         whoBar!!.isFocusable = true
@@ -306,10 +306,10 @@ internal class SceneHome(val host: MainActivity) {
         weatherBtn = LinearLayout(host)
         weatherBtn!!.orientation = LinearLayout.HORIZONTAL
         weatherBtn!!.gravity = Gravity.CENTER
-        val weatherGlass = LiquidGlass(
+        val weatherGlass = MainActivity.LiquidGlass(
             mSize / 2f, 0x6614161C, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        weatherGlass.lens = dp(5f)
+        weatherGlass.lens = dp(5f).toFloat()
         weatherGlass.rimStrength = 0.45f
         weatherBtn!!.background = weatherGlass
         weatherBtn!!.isFocusable = true
@@ -348,10 +348,10 @@ internal class SceneHome(val host: MainActivity) {
         searchBtn = LinearLayout(host)
         searchBtn!!.orientation = LinearLayout.HORIZONTAL
         searchBtn!!.gravity = Gravity.CENTER
-        val searchGlass = LiquidGlass(
+        val searchGlass = MainActivity.LiquidGlass(
             mSize / 2f, 0x6614161C, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        searchGlass.lens = dp(5f)
+        searchGlass.lens = dp(5f).toFloat()
         searchGlass.rimStrength = 0.45f
         searchBtn!!.background = searchGlass
         searchBtn!!.isFocusable = true
@@ -390,10 +390,10 @@ internal class SceneHome(val host: MainActivity) {
         moonBtn = LinearLayout(host)
         moonBtn!!.orientation = LinearLayout.HORIZONTAL
         moonBtn!!.gravity = Gravity.CENTER
-        val moonGlass = LiquidGlass(
+        val moonGlass = MainActivity.LiquidGlass(
             mSize / 2f, 0x6614161C, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        moonGlass.lens = dp(5f)
+        moonGlass.lens = dp(5f).toFloat()
         moonGlass.rimStrength = 0.45f
         moonBtn!!.background = moonGlass
         moonBtn!!.isFocusable = true
