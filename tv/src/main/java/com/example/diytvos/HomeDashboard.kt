@@ -3397,19 +3397,6 @@ object HomeDashboard {
     private fun showPrayerDialog(host: MainActivity, onUpdated: Runnable?) {
         val d = createNativeGlassDialog(host)
         val panel = createModalContainer(host, dp(host, 520))
-        // Use MainActivity.LiquidGlass directly (top-level SceneStubs.LiquidGlass is a no-op GradientDrawable stub)
-        // with higher opacity scoped only to Prayer Times so underlying dimmed widgets do not bleed through.
-        panel.background = MainActivity.LiquidGlass(
-            dp(host, 24).toFloat(),
-            0xE8181A22.toInt(),
-            host.glassSource,
-            host.screenW,
-            host.screenH,
-            host.unit
-        ).apply {
-            lens = dp(host, 10).toFloat()
-            rimStrength = 0.45f
-        }
         val pd = getCachedOrFallbackPrayer(host)
 
         val title = TextView(host).apply {
@@ -4634,15 +4621,15 @@ object HomeDashboard {
     }
 
     fun createModalContainer(host: MainActivity, widthPx: Int): LinearLayout {
-        val glass = LiquidGlass(
+        val glass = MainActivity.LiquidGlass(
             dp(host, 24).toFloat(),
-            0xB8181A22.toInt(),
+            0xF2181A22.toInt(),
             host.glassSource,
             host.screenW,
             host.screenH,
             host.unit
         ).apply {
-            lens = dp(host, 10)
+            lens = dp(host, 10).toFloat()
             rimStrength = 0.45f
         }
         return LinearLayout(host).apply {
