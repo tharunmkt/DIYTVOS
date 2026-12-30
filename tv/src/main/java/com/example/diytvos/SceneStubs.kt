@@ -169,28 +169,6 @@ object IdlePhoto {
     @JvmStatic fun next(context: Context, kind: Any?, custom: Any?, dir: Any?, w: Int, h: Int): Bitmap? = null
 }
 
-open class LiquidGlass(
-    radius: Float,
-    color: Int,
-    source: Any?,
-    screenW: Int,
-    screenH: Int,
-    unit: Float
-) : GradientDrawable() {
-    constructor(
-        radius: Int,
-        color: Int,
-        source: Any?,
-        screenW: Int,
-        screenH: Int,
-        unit: Float
-    ) : this(radius.toFloat(), color, source, screenW, screenH, unit)
-
-    var lens: Number = 0f
-    var rimStrength: Number = 0f
-    fun adaptive(): LiquidGlass = this
-}
-
 open class WatchCloud {
     class Item {
         var contentId: String? = null

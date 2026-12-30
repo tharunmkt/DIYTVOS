@@ -1500,10 +1500,10 @@ internal class SceneHome(val host: MainActivity) {
         card.gravity = Gravity.CENTER_VERTICAL
         val pad = dp(8f)
         card.setPadding(pad, pad, dp(12f), pad)
-        val glass = LiquidGlass(
-            dp(15f), 0x5C1E141C, host.glassSource, host.screenW, host.screenH, host.unit
+        val glass = MainActivity.LiquidGlass(
+            dp(15f).toFloat(), 0x5C1E141C, host.glassSource, host.screenW, host.screenH, host.unit
         )
-        glass.lens = dp(6f)
+        glass.lens = dp(6f).toFloat()
         glass.rimStrength = 0.42f
         card.background = glass
 
