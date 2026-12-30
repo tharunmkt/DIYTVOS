@@ -3504,7 +3504,7 @@ object HomeDashboard {
         panel.addView(methodBtn, mblp)
 
         presentNativeGlassDialog(host, d, panel)
-        locBtn.requestFocus()
+        locBtn.post { locBtn.requestFocus() }
     }
 
     private fun showPrayerLocationDialog(host: MainActivity, onUpdated: Runnable?) {
@@ -3669,7 +3669,9 @@ object HomeDashboard {
         }
 
         presentNativeGlassDialog(host, d, panel)
-        if (listCol.childCount > 0) listCol.getChildAt(0).requestFocus()
+        listCol.post {
+            if (listCol.childCount > 0) listCol.getChildAt(0).requestFocus()
+        }
     }
 
     private fun showFootballDialog(host: MainActivity, onUpdated: Runnable?, favOnlyFilter: Boolean) {
@@ -3892,7 +3894,7 @@ object HomeDashboard {
         addModalScrollList(host, panel, listCol, 300, 10)
 
         presentNativeGlassDialog(host, d, panel)
-        filterBtn.requestFocus()
+        filterBtn.post { filterBtn.requestFocus() }
     }
 
     private fun showFavoriteTeamsDialog(host: MainActivity, onUpdated: Runnable?) {
@@ -3986,6 +3988,9 @@ object HomeDashboard {
         addModalScrollList(host, panel, col, 270, 10)
 
         presentNativeGlassDialog(host, d, panel)
+        col.post {
+            if (col.childCount > 0) col.getChildAt(0).requestFocus()
+        }
     }
 
     private fun showCricketDialog(host: MainActivity, onUpdated: Runnable?) {
@@ -4033,7 +4038,7 @@ object HomeDashboard {
         panel.addView(refreshBtn, rblp)
 
         presentNativeGlassDialog(host, d, panel)
-        refreshBtn.requestFocus()
+        refreshBtn.post { refreshBtn.requestFocus() }
     }
 
     private fun showNewsDialog(host: MainActivity, onCycle: Runnable?) {
