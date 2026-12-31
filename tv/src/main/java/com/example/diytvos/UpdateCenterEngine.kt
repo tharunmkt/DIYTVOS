@@ -80,9 +80,78 @@ object UpdateCenterEngine {
         }
     }
 
+    internal fun isDownloadInProgress(): Boolean = synchronized(downloadStateLock) {
+        downloadInProgress.get()
+    }
+
     internal fun releaseDownloadGuard() {
         synchronized(downloadStateLock) {
             downloadInProgress.set(false)
+        }
+    }
+
+    /**
+     * Operation-scoped cancellation holder for a single download's active HttpURLConnection.
+     * Prevents cross-operation interference and dispatches disconnect() off the caller/main thread.
+     */
+    internal class CancellableDisconnectHandle(
+        private val dispatchDisconnect: (() -> Unit) -> Unit = { action ->
+            Thread {
+                try { action() } catch (_: Exception) {}
+            }.apply {
+                isDaemon = true
+                name = "diytvos-update-disconnect"
+                start()
+            }
+        }
+    ) {
+        private val lock = Any()
+        private var cancelled = false
+        private var closed = false
+        private var activeDisconnect: (() -> Unit)? = null
+
+        fun register(disconnect: () -> Unit) {
+            val shouldDisconnectNow: Boolean
+            synchronized(lock) {
+                if (closed) return
+                if (cancelled) {
+                    shouldDisconnectNow = true
+                } else {
+                    activeDisconnect = disconnect
+                    shouldDisconnectNow = false
+                }
+            }
+            if (shouldDisconnectNow) {
+                dispatchDisconnect(disconnect)
+            }
+        }
+
+        fun clear(disconnect: (() -> Unit)? = null) {
+            synchronized(lock) {
+                if (disconnect == null || activeDisconnect === disconnect) {
+                    activeDisconnect = null
+                }
+            }
+        }
+
+        fun cancel() {
+            val target: (() -> Unit)?
+            synchronized(lock) {
+                if (closed || cancelled) return
+                cancelled = true
+                target = activeDisconnect
+                activeDisconnect = null
+            }
+            if (target != null) {
+                dispatchDisconnect(target)
+            }
+        }
+
+        fun close() {
+            synchronized(lock) {
+                closed = true
+                activeDisconnect = null
+            }
         }
     }
 
@@ -446,9 +515,65 @@ object UpdateCenterEngine {
         return (compareVersions(release.tagName, installed.versionName) ?: 0) > 0
     }
 
+    internal fun isJobCancelled(job: kotlinx.coroutines.Job?): Boolean = job != null && !job.isActive
+
+    /**
+     * Atomically promotes a verified [partFile] to [finalFile] using [oldBackupFile] for safe rollback.
+     * Throws [kotlinx.coroutines.CancellationException] without modifying [finalFile] if [isCancelled] is true.
+     */
+    internal fun promoteDownloadedPartFile(
+        partFile: File,
+        finalFile: File,
+        oldBackupFile: File,
+        isCancelled: () -> Boolean
+    ): Boolean {
+        if (isCancelled()) {
+            throw kotlinx.coroutines.CancellationException("Update download cancelled")
+        }
+
+        // Safe non-destructive backup strategy:
+        if (finalFile.exists()) {
+            if (oldBackupFile.exists()) {
+                val deletedOld = try { oldBackupFile.delete() } catch (_: Exception) { false }
+                if (!deletedOld && oldBackupFile.exists()) {
+                    if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                    recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
+                    return false
+                }
+            }
+            val backupMoved = try { finalFile.renameTo(oldBackupFile) } catch (_: Exception) { false }
+            if (!backupMoved) {
+                // Moving finalFile to backup failed; keep finalFile intact and cancel replace
+                if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
+                return false
+            }
+        }
+
+        val promoted = try { partFile.renameTo(finalFile) } catch (_: Exception) { false }
+        if (promoted) {
+            if (oldBackupFile.exists()) try { oldBackupFile.delete() } catch (_: Exception) {}
+            return true
+        }
+        // Restoration path: preserve previous valid APK if rename failed
+        if (oldBackupFile.exists()) {
+            try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) {}
+        }
+        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+        recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
+        return false
+    }
+
     suspend fun downloadApk(c: Context, apkUrl: String, onProgress: (Int) -> Unit): File? = withContext(Dispatchers.IO) {
         if (!tryAcquireDownloadGuard()) {
             return@withContext null
+        }
+        val disconnectHandle = CancellableDisconnectHandle()
+        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        val completionRegistration = job?.invokeOnCompletion { cause ->
+            if (cause is kotlinx.coroutines.CancellationException) {
+                disconnectHandle.cancel()
+            }
         }
         try {
             lastDownloadFailure = null
@@ -486,6 +611,7 @@ object UpdateCenterEngine {
                     }
 
                     var conn: HttpURLConnection? = null
+                    var connDisconnect: (() -> Unit)? = null
                     try {
                         conn = parsedUrl.openConnection() as HttpURLConnection
                         conn.instanceFollowRedirects = false
@@ -493,6 +619,14 @@ object UpdateCenterEngine {
                         conn.setRequestProperty("User-Agent", "DIYTVOS-Launcher")
                         conn.connectTimeout = 15000
                         conn.readTimeout = 15000
+                        val activeConn = conn
+                        connDisconnect = {
+                            try { activeConn.disconnect() } catch (_: Exception) {}
+                        }
+                        disconnectHandle.register(connDisconnect)
+                        if (job != null && !job.isActive) {
+                            throw kotlinx.coroutines.CancellationException("Update download cancelled")
+                        }
                         conn.connect()
 
                         val code = conn.responseCode
@@ -574,6 +708,11 @@ object UpdateCenterEngine {
                         return@withContext null
                     }
 
+                    // Cancellation guard after EOF and before archive parsing / certificate verification
+                    if (isJobCancelled(job)) {
+                        throw kotlinx.coroutines.CancellationException("Update download cancelled")
+                    }
+
                     // Validate package identity & signing cert on downloaded .part file BEFORE moving finalFile to backup
                     val pInfo = c.packageManager.getPackageArchiveInfo(partFile.absolutePath, 0)
                     if (pInfo == null || pInfo.packageName != c.packageName) {
@@ -588,41 +727,16 @@ object UpdateCenterEngine {
                         return@withContext null
                     }
 
-                    // Safe non-destructive backup strategy:
-                    if (finalFile.exists()) {
-                        if (oldBackupFile.exists()) {
-                            val deletedOld = try { oldBackupFile.delete() } catch (_: Exception) { false }
-                            if (!deletedOld && oldBackupFile.exists()) {
-                                if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                                recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
-                                return@withContext null
-                            }
-                        }
-                        val backupMoved = try { finalFile.renameTo(oldBackupFile) } catch (_: Exception) { false }
-                        if (!backupMoved) {
-                            // Moving finalFile to backup failed; keep finalFile intact and cancel replace
-                            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                            recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
-                            return@withContext null
-                        }
-                    }
-
-                    val promoted = try { partFile.renameTo(finalFile) } catch (_: Exception) { false }
+                    // Cancellation guard immediately before atomic .part-to-finalFile promotion
+                    val promoted = promoteDownloadedPartFile(partFile, finalFile, oldBackupFile) { isJobCancelled(job) }
                     if (promoted) {
-                        if (oldBackupFile.exists()) try { oldBackupFile.delete() } catch (_: Exception) {}
                         lastDownloadFailure = null
                         lastDownloadFailureReason = null
                         return@withContext finalFile
-                    } else {
-                        // Restoration path: preserve previous valid APK if rename failed
-                        if (oldBackupFile.exists()) {
-                            try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) {}
-                        }
-                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                        recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
-                        return@withContext null
                     }
+                    return@withContext null
                 } finally {
+                    disconnectHandle.clear(connDisconnect)
                     try { conn?.disconnect() } catch (_: Exception) {}
                 }
             }
@@ -645,6 +759,8 @@ object UpdateCenterEngine {
 
         null
         } finally {
+            disconnectHandle.close()
+            completionRegistration?.dispose()
             releaseDownloadGuard()
         }
     }
@@ -654,14 +770,52 @@ object UpdateCenterEngine {
      * Note: Multi-signer or certificate rotation history cases are intentionally rejected
      * to enforce single-signer identity match for DIYTVOS releases.
      */
+    internal fun verifySignerDigests(
+        archiveCerts: List<String>,
+        installedCerts: List<String>,
+        pinnedDigest: String = PINNED_TRUSTED_CERT_SHA256
+    ): Boolean {
+        if (archiveCerts.size != 1 || installedCerts.size != 1) return false
+        val archiveDigest = archiveCerts.first().lowercase(Locale.ROOT)
+        val installedDigest = installedCerts.first().lowercase(Locale.ROOT)
+        val expectedDigest = pinnedDigest.lowercase(Locale.ROOT)
+        if (archiveDigest.isEmpty() || installedDigest.isEmpty() || expectedDigest.isEmpty()) return false
+        return archiveDigest == installedDigest && archiveDigest == expectedDigest
+    }
+
+    internal fun selectSignerDigests(
+        sdkInt: Int,
+        hasSigningInfo: Boolean,
+        hasMultipleSigners: Boolean,
+        apkContentsSigners: List<String>,
+        signingCertificateHistory: List<String>,
+        legacySignatures: List<String>
+    ): List<String> {
+        if (sdkInt >= Build.VERSION_CODES.P) {
+            if (hasSigningInfo) {
+                val modern = if (hasMultipleSigners) apkContentsSigners else signingCertificateHistory
+                if (modern.isNotEmpty()) return modern
+            }
+            // Android 9 (API 28) PackageManager.getPackageArchiveInfo() can return null/empty signingInfo
+            // for archive APKs; fall back to legacy GET_SIGNATURES strictly on API 28.
+            return if (sdkInt == Build.VERSION_CODES.P) legacySignatures else emptyList()
+        }
+        return legacySignatures
+    }
+
     fun verifyApkSigningCertificate(c: Context, apkFile: File): Boolean {
         return try {
             val pm = c.packageManager
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
-            } else {
-                @Suppress("DEPRECATION")
-                PackageManager.GET_SIGNATURES
+            val flags = when {
+                Build.VERSION.SDK_INT > Build.VERSION_CODES.P -> PackageManager.GET_SIGNING_CERTIFICATES
+                Build.VERSION.SDK_INT == Build.VERSION_CODES.P -> {
+                    @Suppress("DEPRECATION")
+                    PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+                }
+                else -> {
+                    @Suppress("DEPRECATION")
+                    PackageManager.GET_SIGNATURES
+                }
             }
 
             val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
@@ -670,49 +824,37 @@ object UpdateCenterEngine {
             val archiveCerts = getCertificateDigests(archiveInfo)
             val installedCerts = getCertificateDigests(installedInfo)
 
-            if (archiveCerts.size != 1 || installedCerts.size != 1) return false
-
-            val archiveDigest = archiveCerts.first().lowercase(Locale.ROOT)
-            val installedDigest = installedCerts.first().lowercase(Locale.ROOT)
-            val pinnedDigest = PINNED_TRUSTED_CERT_SHA256.lowercase(Locale.ROOT)
-
-            archiveDigest == installedDigest && archiveDigest == pinnedDigest
+            verifySignerDigests(archiveCerts, installedCerts, PINNED_TRUSTED_CERT_SHA256)
         } catch (_: Exception) {
             false
         }
     }
 
+    private fun digestSignatures(sigs: Array<android.content.pm.Signature>?): List<String> {
+        if (sigs == null) return emptyList()
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+    }
+
     private fun getCertificateDigests(pInfo: PackageInfo): List<String> {
-        val list = mutableListOf<String>()
-        try {
-            val md = MessageDigest.getInstance("SHA-256")
+        return try {
+            @Suppress("DEPRECATION")
+            val legacy = digestSignatures(pInfo.signatures)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val sInfo = pInfo.signingInfo
-                if (sInfo != null) {
-                    val sigs = if (sInfo.hasMultipleSigners()) {
-                        sInfo.apkContentsSigners
-                    } else {
-                        sInfo.signingCertificateHistory
-                    }
-                    if (sigs != null) {
-                        for (sig in sigs) {
-                            val digest = md.digest(sig.toByteArray())
-                            list.add(digest.joinToString("") { "%02x".format(it) })
-                        }
-                    }
-                }
+                val hasInfo = sInfo != null
+                val multi = sInfo?.hasMultipleSigners() == true
+                val contents = if (sInfo != null) digestSignatures(sInfo.apkContentsSigners) else emptyList()
+                val history = if (sInfo != null) digestSignatures(sInfo.signingCertificateHistory) else emptyList()
+                selectSignerDigests(Build.VERSION.SDK_INT, hasInfo, multi, contents, history, legacy)
             } else {
-                @Suppress("DEPRECATION")
-                val sigs = pInfo.signatures
-                if (sigs != null) {
-                    for (sig in sigs) {
-                        val digest = md.digest(sig.toByteArray())
-                        list.add(digest.joinToString("") { "%02x".format(it) })
-                    }
-                }
+                legacy
             }
-        } catch (_: Exception) {}
-        return list
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     fun installApk(c: Context, apkFile: File): String {

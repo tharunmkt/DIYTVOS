@@ -133,6 +133,12 @@ internal object ControlPanelOverlay {
     private var communityJob: Job? = null
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var updateDownloadTag: String? = null
+    private var updateDownloadUrl: String? = null
+    private var updateDownloadPct: Int = -1
+    private var updateDownloadCancelling: Boolean = false
+    private var updateDownloadStatusTv: TextView? = null
+    private var updateDownloadActionBtn: TextView? = null
 
     /** Cancels background Community and Update Center coroutines when the host Activity is destroyed. */
     @JvmStatic
@@ -143,6 +149,12 @@ internal object ControlPanelOverlay {
         updateCheckJob = null
         updateDownloadJob?.cancel()
         updateDownloadJob = null
+        updateDownloadTag = null
+        updateDownloadUrl = null
+        updateDownloadPct = -1
+        updateDownloadCancelling = false
+        updateDownloadStatusTv = null
+        updateDownloadActionBtn = null
     }
 
     @JvmStatic
@@ -2435,6 +2447,26 @@ internal object ControlPanelOverlay {
             var activeTag: String? = null
             var activeDownloadUrl: String? = null
 
+            fun isActiveDownloadRunning(): Boolean =
+                updateDownloadJob?.let { !it.isCompleted && !it.isCancelled } == true ||
+                    UpdateCenterEngine.isDownloadInProgress()
+
+            fun updateDownloadPillUi(btn: TextView, tag: String) {
+                if (updateDownloadCancelling && isActiveDownloadRunning()) {
+                    btn.text = "Cancelling..."
+                    btn.isEnabled = false
+                    btn.alpha = 0.65f
+                } else if (isActiveDownloadRunning()) {
+                    btn.text = "Cancel Download"
+                    btn.isEnabled = true
+                    btn.alpha = 1f
+                } else {
+                    btn.text = "⬇️ Download Compatible APK ($tag)"
+                    btn.isEnabled = true
+                    btn.alpha = 1f
+                }
+            }
+
             fun rewireDialogFocus() {
                 var p: android.view.ViewParent? = content.parent
                 while (p != null && p !is ScrollView) {
@@ -2443,9 +2475,157 @@ internal object ControlPanelOverlay {
                 (p as? ScrollView)?.let { wireVerticalFocus(content, it) }
             }
 
+            fun bindPrimaryDownloadPill(downloadTag: String, downloadUrl: String, downloadGen: Long) {
+                lateinit var primaryBtn: TextView
+                val initialLabel = when {
+                    updateDownloadCancelling && isActiveDownloadRunning() -> "Cancelling..."
+                    isActiveDownloadRunning() -> "Cancel Download"
+                    else -> "⬇️ Download Compatible APK ($downloadTag)"
+                }
+                addActionPill(host, dynamicActions, initialLabel, Runnable {
+                    if (updateDownloadCancelling) {
+                        return@Runnable
+                    }
+                    if (isActiveDownloadRunning()) {
+                        val activeJob = updateDownloadJob
+                        if (activeJob == null || !activeJob.isActive) {
+                            host.toast("Update download already in progress")
+                            return@Runnable
+                        }
+                        updateDownloadCancelling = true
+                        updateDownloadStatusTv?.takeIf { it.isAttachedToWindow && !host.isFinishing && !host.isDestroyed }?.text =
+                            "Cancelling download..."
+                        updateDownloadPillUi(primaryBtn, downloadTag)
+                        activeJob.cancel()
+                        return@Runnable
+                    }
+                    if (downloadGen != checkGen || downloadTag != activeTag || downloadUrl != activeDownloadUrl) {
+                        return@Runnable
+                    }
+                    updateDownloadCancelling = false
+                    updateDownloadPct = -1
+                    updateDownloadTag = downloadTag
+                    updateDownloadUrl = downloadUrl
+                    updateDownloadStatusTv = statusTv
+                    updateDownloadActionBtn = primaryBtn
+                    statusTv.text = "Downloading update APK from GitHub..."
+                    var launchedJob: Job? = null
+                    launchedJob = overlayScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                        try {
+                            val downloaded = try {
+                                UpdateCenterEngine.downloadApk(host, downloadUrl) { pct ->
+                                    updateDownloadPct = pct
+                                    if (!updateDownloadCancelling) {
+                                        val liveStatus = updateDownloadStatusTv
+                                        if (liveStatus != null && liveStatus.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
+                                            liveStatus.text = "Downloading APK: $pct%"
+                                        }
+                                    }
+                                }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Exception) {
+                                null
+                            }
+                            val liveStatus = updateDownloadStatusTv
+                            if (liveStatus == null || !liveStatus.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
+                            if (liveStatus === statusTv && (downloadGen != checkGen || downloadTag != activeTag || downloadUrl != activeDownloadUrl)) return@launch
+                            val targetDynamic = (updateDownloadActionBtn?.parent as? LinearLayout) ?: dynamicActions
+                            val installBox = if (targetDynamic === dynamicActions) {
+                                installActionContainer ?: LinearLayout(host).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    dynamicActions.addView(this)
+                                    installActionContainer = this
+                                }
+                            } else {
+                                LinearLayout(host).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    targetDynamic.addView(this)
+                                }
+                            }
+                            installBox.removeAllViews()
+                            if (downloaded != null && downloaded.exists()) {
+                                downloadedApkFile = downloaded
+                                liveStatus.text = "Download complete: ${downloaded.name} (${downloaded.length() / 1024} KB).\nTap Install Update below."
+                                var lastInstallClickElapsedMs = 0L
+                                addActionPill(host, installBox, "📦 Install Downloaded Update", Runnable {
+                                    val nowElapsed = SystemClock.elapsedRealtime()
+                                    if (lastInstallClickElapsedMs != 0L && nowElapsed - lastInstallClickElapsedMs < 1500L) {
+                                        return@Runnable
+                                    }
+                                    lastInstallClickElapsedMs = nowElapsed
+                                    val res = UpdateCenterEngine.installApk(host, downloaded)
+                                    liveStatus.text = res
+                                })
+                            } else {
+                                val failure = UpdateCenterEngine.lastDownloadFailure
+                                if (failure != UpdateCenterEngine.DownloadFailure.CANCELLED) {
+                                    liveStatus.text = UpdateCenterEngine.userMessage(failure)
+                                }
+                            }
+                            rewireDialogFocus()
+                        } finally {
+                            // Only the active operation owner may reset shared state, update the pill, or restore focus.
+                            if (updateDownloadJob === launchedJob) {
+                                val wasCancelled = updateDownloadCancelling ||
+                                    UpdateCenterEngine.lastDownloadFailure == UpdateCenterEngine.DownloadFailure.CANCELLED
+                                updateDownloadJob = null
+                                updateDownloadCancelling = false
+                                updateDownloadTag = null
+                                updateDownloadUrl = null
+                                updateDownloadPct = -1
+
+                                val liveBtn = updateDownloadActionBtn
+                                if (liveBtn != null && liveBtn.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
+                                    updateDownloadPillUi(liveBtn, downloadTag)
+                                    if (wasCancelled && liveBtn.isEnabled && liveBtn.visibility == View.VISIBLE) {
+                                        // Check the Update Center dialog content hierarchy (not Activity rootView)
+                                        // so an underlying Activity view holding focus cannot suppress restoration
+                                        // while still avoiding stealing focus from another control inside the dialog.
+                                        val dialogContent = (liveBtn.parent as? View)?.parent as? ViewGroup
+                                        if (dialogContent == null || dialogContent.findFocus() == null) {
+                                            liveBtn.requestFocus()
+                                        }
+                                    }
+                                }
+                                if (wasCancelled) {
+                                    val liveStatus = updateDownloadStatusTv
+                                    if (liveStatus != null && liveStatus.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
+                                        liveStatus.text = UpdateCenterEngine.userMessage(UpdateCenterEngine.DownloadFailure.CANCELLED)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Register job BEFORE publishing active UI state or starting execution (fixes UC-CANCEL-LABEL-01).
+                    updateDownloadJob = launchedJob
+                    updateDownloadPillUi(primaryBtn, downloadTag)
+                    launchedJob.start()
+                })
+                primaryBtn = dynamicActions.getChildAt(dynamicActions.childCount - 1) as TextView
+                updateDownloadActionBtn = primaryBtn
+                updateDownloadPillUi(primaryBtn, downloadTag)
+            }
+
+            // If reopened while a download is already active in overlayScope, restore live state & Cancel control.
+            if (isActiveDownloadRunning()) {
+                val runningTag = updateDownloadTag ?: "Update"
+                val runningUrl = updateDownloadUrl.orEmpty()
+                activeTag = runningTag
+                activeDownloadUrl = runningUrl
+                updateDownloadStatusTv = statusTv
+                statusTv.text = when {
+                    updateDownloadCancelling -> "Cancelling download..."
+                    updateDownloadPct >= 0 -> "Downloading APK: $updateDownloadPct%"
+                    else -> "Downloading update APK from GitHub..."
+                }
+                bindPrimaryDownloadPill(runningTag, runningUrl, checkGen)
+                rewireDialogFocus()
+            }
+
             addActionPill(host, content, "🔍 Check for Updates (GitHub Releases)", Runnable {
-                if (updateDownloadJob?.isActive == true) {
-                    host.toast("Download in progress — check again after it finishes")
+                if (isActiveDownloadRunning()) {
+                    host.toast("Download in progress — cancel or wait for it to finish")
                     return@Runnable
                 }
                 val myCheckGen = ++checkGen
@@ -2460,7 +2640,7 @@ internal object ControlPanelOverlay {
                         null
                     }
                     if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
-                    if (myCheckGen != checkGen || updateDownloadJob?.isActive == true) return@launch
+                    if (myCheckGen != checkGen || isActiveDownloadRunning()) return@launch
                     dynamicActions.removeAllViews()
                     installActionContainer = null
                     activeTag = null
@@ -2476,60 +2656,7 @@ internal object ControlPanelOverlay {
                         if (!apkUrl.isNullOrEmpty()) {
                             activeTag = rel.tagName
                             activeDownloadUrl = apkUrl
-                            val downloadTag = rel.tagName
-                            val downloadUrl = apkUrl
-                            val downloadGen = myCheckGen
-                            addActionPill(host, dynamicActions, "⬇️ Download Compatible APK ($downloadTag)", Runnable {
-                                if (updateDownloadJob?.isActive == true) {
-                                    host.toast("Update download already in progress")
-                                    return@Runnable
-                                }
-                                if (downloadGen != checkGen || downloadTag != activeTag || downloadUrl != activeDownloadUrl) {
-                                    return@Runnable
-                                }
-                                statusTv.text = "Downloading update APK from GitHub..."
-                                updateDownloadJob = overlayScope.launch {
-                                    val downloaded = try {
-                                        UpdateCenterEngine.downloadApk(host, downloadUrl) { pct ->
-                                            if (statusTv.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
-                                                statusTv.text = "Downloading APK: $pct%"
-                                            }
-                                        }
-                                    } catch (ce: CancellationException) {
-                                        throw ce
-                                    } catch (_: Exception) {
-                                        null
-                                    }
-                                    if (!statusTv.isAttachedToWindow || host.isFinishing || host.isDestroyed) return@launch
-                                    if (downloadGen != checkGen || downloadTag != activeTag || downloadUrl != activeDownloadUrl) return@launch
-                                    val installBox = installActionContainer ?: LinearLayout(host).apply {
-                                        orientation = LinearLayout.VERTICAL
-                                        dynamicActions.addView(this)
-                                        installActionContainer = this
-                                    }
-                                    installBox.removeAllViews()
-                                    if (downloaded != null && downloaded.exists()) {
-                                        downloadedApkFile = downloaded
-                                        statusTv.text = "Download complete: ${downloaded.name} (${downloaded.length() / 1024} KB).\nTap Install Update below."
-                                        var lastInstallClickElapsedMs = 0L
-                                        addActionPill(host, installBox, "📦 Install Downloaded Update", Runnable {
-                                            val nowElapsed = SystemClock.elapsedRealtime()
-                                            if (lastInstallClickElapsedMs != 0L && nowElapsed - lastInstallClickElapsedMs < 1500L) {
-                                                return@Runnable
-                                            }
-                                            lastInstallClickElapsedMs = nowElapsed
-                                            val res = UpdateCenterEngine.installApk(host, downloaded)
-                                            statusTv.text = res
-                                        })
-                                    } else {
-                                        val failure = UpdateCenterEngine.lastDownloadFailure
-                                        if (failure != UpdateCenterEngine.DownloadFailure.CANCELLED) {
-                                            statusTv.text = UpdateCenterEngine.userMessage(failure)
-                                        }
-                                    }
-                                    rewireDialogFocus()
-                                }
-                            })
+                            bindPrimaryDownloadPill(rel.tagName, apkUrl, myCheckGen)
                         }
                     } else {
                         statusTv.text = "No published official release found on GitHub or network error."
@@ -2873,15 +3000,21 @@ internal object ControlPanelOverlay {
 
     private fun wireVerticalFocus(content: LinearLayout, sv: ScrollView) {
         val focusables = ArrayList<View>()
-        for (i in 0 until content.childCount) {
-            val child = content.getChildAt(i)
-            if (child.isFocusable && child.isEnabled && child.visibility == View.VISIBLE) {
-                if (child.id == View.NO_ID) {
-                    child.id = View.generateViewId()
+        fun collectFocusables(group: ViewGroup) {
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                if (child.visibility != View.VISIBLE) continue
+                if (child.isFocusable && child.isEnabled) {
+                    if (child.id == View.NO_ID) {
+                        child.id = View.generateViewId()
+                    }
+                    focusables.add(child)
+                } else if (child is ViewGroup) {
+                    collectFocusables(child)
                 }
-                focusables.add(child)
             }
         }
+        collectFocusables(content)
         for (i in focusables.indices) {
             val v = focusables[i]
             val upId = if (i > 0) focusables[i - 1].id else v.id
@@ -2901,8 +3034,13 @@ internal object ControlPanelOverlay {
                     if (target != null && target.isFocusable && target.isEnabled && target.visibility == View.VISIBLE) {
                         target.requestFocus()
                         target.post {
-                            val top = target.top
-                            val bottom = target.bottom
+                            var top = target.top
+                            var p = target.parent
+                            while (p is View && p !== content) {
+                                top += p.top
+                                p = p.parent
+                            }
+                            val bottom = top + target.height
                             val scrollY = sv.scrollY
                             val height = sv.height
                             if (height > 0) {

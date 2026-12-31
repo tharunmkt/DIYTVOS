@@ -368,4 +368,227 @@ class UpdateCenterEngineTest {
             executor.shutdownNow()
         }
     }
+
+    @Test
+    fun isDownloadInProgress_reflectsGuardLifecycle() {
+        assertFalse(UpdateCenterEngine.isDownloadInProgress())
+        assertTrue(UpdateCenterEngine.tryAcquireDownloadGuard())
+        assertTrue(UpdateCenterEngine.isDownloadInProgress())
+
+        UpdateCenterEngine.releaseDownloadGuard()
+        assertFalse(UpdateCenterEngine.isDownloadInProgress())
+
+        assertTrue(UpdateCenterEngine.tryAcquireDownloadGuard())
+        try {
+            throw RuntimeException("simulated failure")
+        } catch (_: RuntimeException) {
+            // expected
+        } finally {
+            UpdateCenterEngine.releaseDownloadGuard()
+        }
+        assertFalse(UpdateCenterEngine.isDownloadInProgress())
+    }
+
+    @Test
+    fun runIfNoActiveDownload_clearsCleanupStateAfterException() {
+        var threw = false
+        try {
+            UpdateCenterEngine.runIfNoActiveDownload {
+                throw IllegalStateException("cleanup boom")
+            }
+        } catch (_: IllegalStateException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertTrue(UpdateCenterEngine.tryAcquireDownloadGuard())
+        UpdateCenterEngine.releaseDownloadGuard()
+        assertFalse(UpdateCenterEngine.isDownloadInProgress())
+    }
+
+    @Test
+    fun downloadCancellation_disconnectsActiveConnectionHook() {
+        val disconnected = mutableListOf<String>()
+        val handle1 = UpdateCenterEngine.CancellableDisconnectHandle { it() }
+        val conn1: () -> Unit = { disconnected.add("conn1") }
+
+        // Cancellation triggers disconnect for active connection
+        handle1.register(conn1)
+        handle1.cancel()
+        assertEquals(listOf("conn1"), disconnected)
+
+        // Cancellation before registration still disconnects newly registered connection
+        val handle2 = UpdateCenterEngine.CancellableDisconnectHandle { it() }
+        val conn2: () -> Unit = { disconnected.add("conn2") }
+        handle2.cancel()
+        handle2.register(conn2)
+        assertEquals(listOf("conn1", "conn2"), disconnected)
+
+        // Normal completion disposes the handle so later cancel is a no-op
+        val handle3 = UpdateCenterEngine.CancellableDisconnectHandle { it() }
+        val conn3: () -> Unit = { disconnected.add("conn3") }
+        handle3.register(conn3)
+        handle3.close()
+        handle3.cancel()
+        assertEquals(listOf("conn1", "conn2"), disconnected)
+
+        // Older handle cancel cannot affect a newer operation's handle
+        val newerHandle = UpdateCenterEngine.CancellableDisconnectHandle { it() }
+        val newerConn: () -> Unit = { disconnected.add("newer") }
+        newerHandle.register(newerConn)
+        handle1.cancel()
+        assertEquals(listOf("conn1", "conn2"), disconnected)
+        newerHandle.close()
+    }
+
+    // ------------------------------------------------------------------
+    // UC-CERT-API28: signer extraction & pinning verification
+    // ------------------------------------------------------------------
+
+    @Test
+    fun verifySignerDigests_acceptsOnlyExactSinglePinnedMatch() {
+        val pinned = UpdateCenterEngine.PINNED_TRUSTED_CERT_SHA256
+        val upperPinned = pinned.uppercase()
+        val wrong = "0000000000000000000000000000000000000000000000000000000000000000"
+
+        // UC-CERT-01 / UC-CERT-08: exact pinned signer accepted (case-insensitive hex)
+        assertTrue(UpdateCenterEngine.verifySignerDigests(listOf(pinned), listOf(pinned)))
+        assertTrue(UpdateCenterEngine.verifySignerDigests(listOf(upperPinned), listOf(pinned)))
+
+        // UC-CERT-02: unexpected signer rejected
+        assertFalse(UpdateCenterEngine.verifySignerDigests(listOf(wrong), listOf(pinned)))
+        assertFalse(UpdateCenterEngine.verifySignerDigests(listOf(wrong), listOf(wrong)))
+
+        // UC-CERT-03 / UC-CERT-04 / UC-CERT-05: missing, empty, or multi-signer rejected
+        assertFalse(UpdateCenterEngine.verifySignerDigests(emptyList(), listOf(pinned)))
+        assertFalse(UpdateCenterEngine.verifySignerDigests(listOf(pinned), emptyList()))
+        assertFalse(UpdateCenterEngine.verifySignerDigests(listOf(""), listOf(pinned)))
+        assertFalse(UpdateCenterEngine.verifySignerDigests(listOf(pinned, wrong), listOf(pinned)))
+    }
+
+    @Test
+    fun selectSignerDigests_handlesApi28LegacyFallbackAndModernStrictness() {
+        val pinned = UpdateCenterEngine.PINNED_TRUSTED_CERT_SHA256
+        val other = "1111111111111111111111111111111111111111111111111111111111111111"
+
+        // UC-CERT-06: API 28 falls back to legacy GET_SIGNATURES when signingInfo is null or empty
+        assertEquals(
+            listOf(pinned),
+            UpdateCenterEngine.selectSignerDigests(28, false, false, emptyList(), emptyList(), listOf(pinned))
+        )
+        assertEquals(
+            listOf(pinned),
+            UpdateCenterEngine.selectSignerDigests(28, true, false, emptyList(), emptyList(), listOf(pinned))
+        )
+        // API 28 prefers signingInfo history when present
+        assertEquals(
+            listOf(pinned),
+            UpdateCenterEngine.selectSignerDigests(28, true, false, emptyList(), listOf(pinned), listOf(other))
+        )
+
+        // UC-CERT-07: API 29+ uses modern signingInfo strictly and does NOT fall back when missing
+        assertEquals(
+            emptyList<String>(),
+            UpdateCenterEngine.selectSignerDigests(29, false, false, emptyList(), emptyList(), listOf(pinned))
+        )
+        assertEquals(
+            listOf(pinned),
+            UpdateCenterEngine.selectSignerDigests(29, true, false, emptyList(), listOf(pinned), listOf(other))
+        )
+        assertEquals(
+            listOf(pinned, other),
+            UpdateCenterEngine.selectSignerDigests(29, true, true, listOf(pinned, other), emptyList(), emptyList())
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Phase 11: deterministic cancellation & promotion-guard tests
+    // ------------------------------------------------------------------
+
+    @Test
+    fun isJobCancelled_distinguishesActiveCompletedAndCancelledJobs() {
+        val activeJob = kotlinx.coroutines.Job()
+        assertFalse(UpdateCenterEngine.isJobCancelled(null))
+        assertFalse(UpdateCenterEngine.isJobCancelled(activeJob))
+
+        // UC-CANCEL-TEST-01: cancelled before connection establishment
+        activeJob.cancel()
+        assertTrue(UpdateCenterEngine.isJobCancelled(activeJob))
+    }
+
+    @Test
+    fun promoteDownloadedPartFile_cancelledBeforePromotionPreservesPreviousFinalApk() {
+        val dir = tempFolder.newFolder("promote-cancelled")
+        val finalFile = File(dir, "diytvos-update.apk").apply { writeText("previous-valid-apk") }
+        val partFile = File(dir, "diytvos-update.apk.part").apply { writeText("new-partial-apk") }
+        val oldFile = File(dir, "diytvos-update.apk.old")
+
+        // UC-CANCEL-TEST-02 / 03 / 04: cancellation before promotion throws without touching finalFile
+        var threwCancellation = false
+        try {
+            UpdateCenterEngine.promoteDownloadedPartFile(partFile, finalFile, oldFile) { true }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            threwCancellation = true
+        }
+        assertTrue(threwCancellation)
+        assertTrue(finalFile.exists())
+        assertEquals("previous-valid-apk", finalFile.readText())
+        assertFalse(oldFile.exists())
+    }
+
+    @Test
+    fun promoteDownloadedPartFile_successPromotesAtomicallyAndRemovesOldBackup() {
+        val dir = tempFolder.newFolder("promote-success")
+        val finalFile = File(dir, "diytvos-update.apk").apply { writeText("previous-valid-apk") }
+        val partFile = File(dir, "diytvos-update.apk.part").apply { writeText("new-verified-apk") }
+        val oldFile = File(dir, "diytvos-update.apk.old").apply { writeText("stale-old") }
+
+        // UC-CANCEL-TEST-09 / 10: non-cancelled promotion succeeds cleanly and leaves no .part/.old
+        val promoted = UpdateCenterEngine.promoteDownloadedPartFile(partFile, finalFile, oldFile) { false }
+        assertTrue(promoted)
+        assertTrue(finalFile.exists())
+        assertEquals("new-verified-apk", finalFile.readText())
+        assertFalse(partFile.exists())
+        assertFalse(oldFile.exists())
+    }
+
+    @Test
+    fun cancellationCleanup_completesBeforeGuardReleasedAndAllowsRetry() {
+        val dir = tempFolder.newFolder("cancel-retry-cycle")
+        val partFile = File(dir, "diytvos-update.apk.part").apply { writeText("cancelled-part") }
+        val cleanupFinished = CountDownLatch(1)
+        val allowGuardRelease = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            // UC-CANCEL-TEST-05 / 08: guard remains held until cleanup finishes
+            assertTrue(UpdateCenterEngine.tryAcquireDownloadGuard())
+            val task = executor.submit {
+                try {
+                    if (partFile.exists()) partFile.delete()
+                    cleanupFinished.countDown()
+                    assertTrue(allowGuardRelease.await(5, TimeUnit.SECONDS))
+                } finally {
+                    UpdateCenterEngine.releaseDownloadGuard()
+                }
+            }
+
+            assertTrue(cleanupFinished.await(5, TimeUnit.SECONDS))
+            assertFalse(partFile.exists())
+            assertTrue(UpdateCenterEngine.isDownloadInProgress())
+            assertFalse(UpdateCenterEngine.tryAcquireDownloadGuard())
+
+            allowGuardRelease.countDown()
+            task.get(5, TimeUnit.SECONDS)
+
+            // UC-CANCEL-TEST-06: retry acquires guard cleanly after cancellation cleanup
+            assertFalse(UpdateCenterEngine.isDownloadInProgress())
+            assertTrue(UpdateCenterEngine.tryAcquireDownloadGuard())
+            UpdateCenterEngine.releaseDownloadGuard()
+        } finally {
+            allowGuardRelease.countDown()
+            if (UpdateCenterEngine.isDownloadInProgress()) {
+                UpdateCenterEngine.releaseDownloadGuard()
+            }
+            executor.shutdownNow()
+        }
+    }
 }
