@@ -68,12 +68,42 @@ object UpdateCenterEngine {
     var lastDownloadFailureReason: String? = null
         private set
 
+    private val downloadStateLock = Any()
     private val downloadInProgress = AtomicBoolean(false)
+    private var cleanupInProgress = false
 
-    internal fun tryAcquireDownloadGuard(): Boolean = downloadInProgress.compareAndSet(false, true)
+    internal fun tryAcquireDownloadGuard(): Boolean = synchronized(downloadStateLock) {
+        if (cleanupInProgress || downloadInProgress.get()) {
+            false
+        } else {
+            downloadInProgress.compareAndSet(false, true)
+        }
+    }
 
     internal fun releaseDownloadGuard() {
-        downloadInProgress.set(false)
+        synchronized(downloadStateLock) {
+            downloadInProgress.set(false)
+        }
+    }
+
+    internal fun runIfNoActiveDownload(block: () -> Unit): Boolean {
+        val acquired = synchronized(downloadStateLock) {
+            if (downloadInProgress.get() || cleanupInProgress) {
+                false
+            } else {
+                cleanupInProgress = true
+                true
+            }
+        }
+        if (!acquired) return false
+        return try {
+            block()
+            true
+        } finally {
+            synchronized(downloadStateLock) {
+                cleanupInProgress = false
+            }
+        }
     }
 
     private fun recordFailure(failure: DownloadFailure) {
@@ -747,15 +777,17 @@ object UpdateCenterEngine {
 
     fun cleanupOldDownloads(c: Context) {
         try {
-            val dirs = linkedSetOf<File>()
-            c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { dirs.add(it) }
-            dirs.add(File(c.filesDir, "downloads"))
-            val visited = mutableSetOf<String>()
-            for (dir in dirs) {
-                val key = try { dir.canonicalPath } catch (_: Exception) { dir.absolutePath }
-                if (visited.add(key)) {
-                    cleanupDownloadDirectory(dir) { finalFile ->
-                        verifyApkSigningCertificate(c, finalFile)
+            runIfNoActiveDownload {
+                val dirs = linkedSetOf<File>()
+                c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { dirs.add(it) }
+                dirs.add(File(c.filesDir, "downloads"))
+                val visited = mutableSetOf<String>()
+                for (dir in dirs) {
+                    val key = try { dir.canonicalPath } catch (_: Exception) { dir.absolutePath }
+                    if (visited.add(key)) {
+                        cleanupDownloadDirectory(dir) { finalFile ->
+                            verifyApkSigningCertificate(c, finalFile)
+                        }
                     }
                 }
             }

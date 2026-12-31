@@ -11,6 +11,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Pure JVM regression tests for the Phase 127 UpdateCenterEngine hardening fixes:
@@ -300,5 +304,68 @@ class UpdateCenterEngineTest {
         val missing = File(tempFolder.root, "does-not-exist")
         UpdateCenterEngine.cleanupDownloadDirectory(missing) { true }
         assertFalse(missing.exists())
+    }
+
+    @Test
+    fun runIfNoActiveDownload_skipsCleanupWhileDownloadOwnsGuard() {
+        val dir = tempFolder.newFolder("dl-active")
+        val partFile = File(dir, "diytvos-update.apk.part").apply { writeText("in-flight") }
+        val executed = AtomicBoolean(false)
+
+        assertTrue(UpdateCenterEngine.tryAcquireDownloadGuard())
+        try {
+            val ran = UpdateCenterEngine.runIfNoActiveDownload {
+                executed.set(true)
+                UpdateCenterEngine.cleanupDownloadDirectory(dir) { true }
+            }
+            assertFalse(ran)
+            assertFalse(executed.get())
+            assertTrue(partFile.exists())
+        } finally {
+            UpdateCenterEngine.releaseDownloadGuard()
+        }
+    }
+
+    @Test
+    fun runIfNoActiveDownload_executesCleanupWhenNoDownloadActive() {
+        val dir = tempFolder.newFolder("dl-idle")
+        val partFile = File(dir, "diytvos-update.apk.part").apply { writeText("stale") }
+
+        val ran = UpdateCenterEngine.runIfNoActiveDownload {
+            UpdateCenterEngine.cleanupDownloadDirectory(dir) { true }
+        }
+
+        assertTrue(ran)
+        assertFalse(partFile.exists())
+    }
+
+    @Test
+    fun tryAcquireDownloadGuard_isRejectedDuringActiveCleanupAndAllowedAfterwards() {
+        val cleanupEntered = CountDownLatch(1)
+        val allowCleanupExit = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        var acquiredAfterCleanup = false
+        try {
+            val cleanupFuture = executor.submit<Boolean> {
+                UpdateCenterEngine.runIfNoActiveDownload {
+                    cleanupEntered.countDown()
+                    assertTrue(allowCleanupExit.await(5, TimeUnit.SECONDS))
+                }
+            }
+
+            assertTrue(cleanupEntered.await(5, TimeUnit.SECONDS))
+            assertFalse(UpdateCenterEngine.tryAcquireDownloadGuard())
+
+            allowCleanupExit.countDown()
+            assertTrue(cleanupFuture.get(5, TimeUnit.SECONDS))
+            acquiredAfterCleanup = UpdateCenterEngine.tryAcquireDownloadGuard()
+            assertTrue(acquiredAfterCleanup)
+        } finally {
+            if (acquiredAfterCleanup) {
+                UpdateCenterEngine.releaseDownloadGuard()
+            }
+            allowCleanupExit.countDown()
+            executor.shutdownNow()
+        }
     }
 }

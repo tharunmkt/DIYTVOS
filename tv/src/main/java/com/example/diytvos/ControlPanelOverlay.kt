@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import android.graphics.Color
 import android.graphics.Typeface
@@ -2510,7 +2511,13 @@ internal object ControlPanelOverlay {
                                     if (downloaded != null && downloaded.exists()) {
                                         downloadedApkFile = downloaded
                                         statusTv.text = "Download complete: ${downloaded.name} (${downloaded.length() / 1024} KB).\nTap Install Update below."
+                                        var lastInstallClickElapsedMs = 0L
                                         addActionPill(host, installBox, "📦 Install Downloaded Update", Runnable {
+                                            val nowElapsed = SystemClock.elapsedRealtime()
+                                            if (lastInstallClickElapsedMs != 0L && nowElapsed - lastInstallClickElapsedMs < 1500L) {
+                                                return@Runnable
+                                            }
+                                            lastInstallClickElapsedMs = nowElapsed
                                             val res = UpdateCenterEngine.installApk(host, downloaded)
                                             statusTv.text = res
                                         })
