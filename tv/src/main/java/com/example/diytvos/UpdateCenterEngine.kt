@@ -307,10 +307,12 @@ object UpdateCenterEngine {
                 lowerName.contains("arm64")
         }
 
+        val tvTokenRegex = Regex("(^|[-_.])tv([-_.]|$)")
+
         fun priorityOf(lowerName: String): Int {
             val isDebug = lowerName.contains("debug")
             val isArmV7 = lowerName.contains("armeabi-v7a") || lowerName.contains("armeabi")
-            val isTv = lowerName.contains("tv")
+            val isTv = tvTokenRegex.containsMatchIn(lowerName)
             return when {
                 !isDebug && isArmV7 -> 0
                 !isDebug && isTv -> 1

@@ -120,6 +120,35 @@ class UpdateCenterEngineTest {
         assertEquals(first, UpdateCenterEngine.selectCompatibleApkAsset(listOf(first, second)))
     }
 
+    @Test
+    fun selectCompatibleApkAsset_prefersTvTokenOverDiytvosMobileRegardlessOfOrder() {
+        val mobile = asset("DIYTVOS-mobile-release.apk")
+        val tv = asset("DIYTVOS-tv-release.apk")
+
+        assertEquals(tv, UpdateCenterEngine.selectCompatibleApkAsset(listOf(mobile, tv)))
+        assertEquals(tv, UpdateCenterEngine.selectCompatibleApkAsset(listOf(tv, mobile)))
+    }
+
+    @Test
+    fun selectCompatibleApkAsset_doesNotGrantTvPriorityFromDiytvosPrefix() {
+        val diytvosMobile = asset("DIYTVOS-mobile-release.apk")
+        val genericRelease = asset("app-release.apk")
+
+        // Both are non-ARMv7, non-TV-token releases (priority 2); alphabetical tie-breaker selects app-release.apk.
+        assertEquals(genericRelease, UpdateCenterEngine.selectCompatibleApkAsset(listOf(diytvosMobile, genericRelease)))
+        assertEquals(genericRelease, UpdateCenterEngine.selectCompatibleApkAsset(listOf(genericRelease, diytvosMobile)))
+    }
+
+    @Test
+    fun selectCompatibleApkAsset_selectsUniversalOnlyReleaseAndPrefersArmV7OverUniversal() {
+        val universal = asset("DIYTVOS-tv-universal-release.apk")
+        val armV7 = asset("DIYTVOS-tv-armeabi-v7a-release.apk")
+
+        assertEquals(universal, UpdateCenterEngine.selectCompatibleApkAsset(listOf(universal)))
+        assertEquals(armV7, UpdateCenterEngine.selectCompatibleApkAsset(listOf(universal, armV7)))
+        assertEquals(armV7, UpdateCenterEngine.selectCompatibleApkAsset(listOf(armV7, universal)))
+    }
+
     // ------------------------------------------------------------------
     // UC-02: download concurrency guard
     // ------------------------------------------------------------------
