@@ -760,6 +760,7 @@ internal object ControlPanelOverlay {
         }
         content.addView(title)
 
+        var pendingFocusPrefix: String? = null
         fun populate() {
             content.removeAllViews()
             content.addView(title)
@@ -773,6 +774,7 @@ internal object ControlPanelOverlay {
 
             val options = listOf(
                 Pair("Enable Presentation: ${if (enabled) "ON" else "OFF"}", Runnable {
+                    pendingFocusPrefix = "Enable Presentation: "
                     com.techgenius.tvoslauncher.present.Presenter.set(host, com.techgenius.tvoslauncher.present.Presenter.KEY_ENABLED, !enabled)
                     host.reload(null)
                     populate()
@@ -868,6 +870,14 @@ internal object ControlPanelOverlay {
                         content.addView(qrLabel)
                     }
                 } catch (_: Exception) {}
+            }
+
+            val restorePrefix = pendingFocusPrefix
+            if (restorePrefix != null) {
+                pendingFocusPrefix = null
+                val activeOverlay = presentationSettingsOverlay
+                val target = findFocusableByPrefix(content, restorePrefix) ?: findFirstFocusable(content)
+                postRestoreFocus(host, content, target) { activeOverlay != null && presentationSettingsOverlay === activeOverlay }
             }
         }
 
@@ -1181,11 +1191,13 @@ internal object ControlPanelOverlay {
     }
 
     private fun showDockSettingsDialog(host: MainActivity) {
+        var pendingFocusPrefix: String? = null
         showSubSettingsDialog(host, "Dock Configuration") { content, populate ->
             val dockRows = Scenes.getDockRows(host)
             val pinnedPkgs = PinnedAppsManager.getPinnedPackages(host)
             val actions = listOf(
                 Pair("Dock Rows: $dockRows (Click to toggle 1, 2, 3)", Runnable {
+                    pendingFocusPrefix = "Dock Rows: "
                     val nextRows = if (dockRows >= 3) 1 else dockRows + 1
                     Scenes.setDockRows(host, nextRows)
                     host.reload(null)
@@ -1193,12 +1205,22 @@ internal object ControlPanelOverlay {
                 }),
                 Pair("Pinned Quick Bar: ${pinnedPkgs.size}/${PinnedAppsManager.MAX_PINNED} apps (Long-press any app to pin/unpin)", null),
                 Pair("Reload Launcher Layout", Runnable {
+                    val activeOverlay = personalizationOverlay
                     host.reload(null)
                     host.toast("Dock layout updated")
+                    val target = findFocusableByLabel(content, "Reload Launcher Layout") ?: findFirstFocusable(content)
+                    postRestoreFocus(host, content, target) { activeOverlay != null && personalizationOverlay === activeOverlay }
                 })
             )
             for ((label, action) in actions) {
                 addActionPill(host, content, label, action)
+            }
+            val restorePrefix = pendingFocusPrefix
+            if (restorePrefix != null) {
+                pendingFocusPrefix = null
+                val activeOverlay = personalizationOverlay
+                val target = findFocusableByPrefix(content, restorePrefix) ?: findFirstFocusable(content)
+                postRestoreFocus(host, content, target) { activeOverlay != null && personalizationOverlay === activeOverlay }
             }
         }
     }
@@ -1248,6 +1270,7 @@ internal object ControlPanelOverlay {
     }
 
     private fun showThemeSettingsDialog(host: MainActivity) {
+        var pendingNormalizedLabel: String? = null
         showSubSettingsDialog(host, "Themes & Appearance") { content, populate ->
             val p = host.getSharedPreferences("diytvos_prefs", Context.MODE_PRIVATE)
             val themeMode = p.getString("theme_mode", "Dark Slate") ?: "Dark Slate"
@@ -1255,11 +1278,19 @@ internal object ControlPanelOverlay {
             for (t in themes) {
                 val sel = t == themeMode
                 addActionPill(host, content, "${if (sel) "✓ " else ""}$t Theme", Runnable {
+                    pendingNormalizedLabel = "$t Theme"
                     p.edit().putString("theme_mode", t).apply()
                     host.toast("Theme set to $t")
                     host.reload(null)
                     populate.run()
                 })
+            }
+            val restoreLabel = pendingNormalizedLabel
+            if (restoreLabel != null) {
+                pendingNormalizedLabel = null
+                val activeOverlay = personalizationOverlay
+                val target = findFocusableByNormalizedLabel(content, restoreLabel) ?: findFirstFocusable(content)
+                postRestoreFocus(host, content, target) { activeOverlay != null && personalizationOverlay === activeOverlay }
             }
         }
     }
@@ -1281,6 +1312,7 @@ internal object ControlPanelOverlay {
     }
 
     private fun showAppOrganizationDialog(host: MainActivity) {
+        var pendingFocusLabel: String? = null
         showSubSettingsDialog(host, "App Organization & Hidden") { content, populate ->
             host.migrateHiddenAppsIfNeeded()
             val sp = Profiles.homePrefs(host)
@@ -1293,6 +1325,7 @@ internal object ControlPanelOverlay {
             }
             content.addView(info)
             addActionPill(host, content, "Reset Hidden Apps (Show All)", Runnable {
+                pendingFocusLabel = "Reset Hidden Apps (Show All)"
                 sp.edit()
                     .remove(MainActivity.PREF_HIDDEN)
                     .apply()
@@ -1300,6 +1333,13 @@ internal object ControlPanelOverlay {
                 host.reload(null)
                 populate.run()
             })
+            val restoreLabel = pendingFocusLabel
+            if (restoreLabel != null) {
+                pendingFocusLabel = null
+                val activeOverlay = personalizationOverlay
+                val target = findFocusableByLabel(content, restoreLabel) ?: findFirstFocusable(content)
+                postRestoreFocus(host, content, target) { activeOverlay != null && personalizationOverlay === activeOverlay }
+            }
         }
     }
 
@@ -1566,6 +1606,7 @@ internal object ControlPanelOverlay {
     }
 
     private fun showAdaptiveLayoutDialog(host: MainActivity) {
+        var pendingNormalizedLabel: String? = null
         showSubSettingsDialog(host, "Adaptive Layout Presets") { content, populate ->
             val curPreset = AdaptiveLayoutEngine.getActivePreset(host)
 
@@ -1581,11 +1622,19 @@ internal object ControlPanelOverlay {
                 val isSel = preset == curPreset
                 val label = "${if (isSel) "✓ " else ""}$desc"
                 addActionPill(host, content, label, Runnable {
+                    pendingNormalizedLabel = desc
                     AdaptiveLayoutEngine.setActivePreset(host, preset)
                     host.toast("Applied ${preset.name} layout")
                     host.reload(null)
                     populate.run()
                 })
+            }
+            val restoreLabel = pendingNormalizedLabel
+            if (restoreLabel != null) {
+                pendingNormalizedLabel = null
+                val activeOverlay = personalizationOverlay
+                val target = findFocusableByNormalizedLabel(content, restoreLabel) ?: findFirstFocusable(content)
+                postRestoreFocus(host, content, target) { activeOverlay != null && personalizationOverlay === activeOverlay }
             }
         }
     }
@@ -1614,6 +1663,7 @@ internal object ControlPanelOverlay {
     }
 
     private fun showAccessibilityDialog(host: MainActivity) {
+        var pendingFocusPrefix: String? = null
         showSubSettingsDialog(host, "Accessibility & Usability") { content, populate ->
             val highContrastFocus = HighContrastFocus.isEnabled(host)
             val highContrast = AdaptiveLayoutEngine.isHighContrast(host)
@@ -1622,12 +1672,14 @@ internal object ControlPanelOverlay {
 
             val options = listOf(
                 Pair("High-Contrast D-pad Focus Mode: ${if (highContrastFocus) "ON" else "OFF"}\nStrong yellow focus border for easier visibility", Runnable {
+                    pendingFocusPrefix = "High-Contrast D-pad Focus Mode: "
                     HighContrastFocus.setEnabled(host, !highContrastFocus)
                     host.toast("High-Contrast Focus: ${if (!highContrastFocus) "ON" else "OFF"}")
                     host.reload(null)
                     populate.run()
                 }),
                 Pair("High Contrast Theme: ${if (highContrast) "ON" else "OFF"}", Runnable {
+                    pendingFocusPrefix = "High Contrast Theme: "
                     AdaptiveLayoutEngine.setHighContrast(host, !highContrast)
                     host.toast("High Contrast: ${if (!highContrast) "ON" else "OFF"}")
                     host.reload(null)
@@ -1639,6 +1691,7 @@ internal object ControlPanelOverlay {
                     populate.run()
                 }),
                 Pair("Text Scale Factor: ${scaleFactor}x (Click to cycle 1.0x, 1.15x, 1.3x)", Runnable {
+                    pendingFocusPrefix = "Text Scale Factor: "
                     val nextScale = when {
                         scaleFactor < 1.1f -> 1.15f
                         scaleFactor < 1.25f -> 1.3f
@@ -1656,6 +1709,13 @@ internal object ControlPanelOverlay {
 
             for ((label, action) in options) {
                 addActionPill(host, content, label, action)
+            }
+            val restorePrefix = pendingFocusPrefix
+            if (restorePrefix != null) {
+                pendingFocusPrefix = null
+                val activeOverlay = personalizationOverlay
+                val target = findFocusableByPrefix(content, restorePrefix) ?: findFirstFocusable(content)
+                postRestoreFocus(host, content, target) { activeOverlay != null && personalizationOverlay === activeOverlay }
             }
         }
     }
@@ -2760,6 +2820,46 @@ internal object ControlPanelOverlay {
             }
         }
         return null
+    }
+
+    private fun findFocusableByNormalizedLabel(view: View, normalizedLabel: String): View? {
+        if (view is TextView &&
+            view.isFocusable &&
+            view.visibility == View.VISIBLE &&
+            view.isEnabled &&
+            view.text?.toString()?.removePrefix("✓ ") == normalizedLabel
+        ) {
+            return view
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findFocusableByNormalizedLabel(view.getChildAt(i), normalizedLabel)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    private fun postRestoreFocus(
+        host: MainActivity,
+        content: LinearLayout,
+        target: View?,
+        isOverlayActive: () -> Boolean
+    ) {
+        if (target == null) return
+        content.post {
+            if (isOverlayActive() &&
+                content.isAttachedToWindow &&
+                target.isAttachedToWindow &&
+                target.isFocusable &&
+                target.isEnabled &&
+                target.visibility == View.VISIBLE &&
+                !host.isFinishing &&
+                !host.isDestroyed
+            ) {
+                target.requestFocus()
+            }
+        }
     }
 
     private fun wireVerticalFocus(content: LinearLayout, sv: ScrollView) {
