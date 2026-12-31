@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.0] - 2026-12-31
+
+### Added
+- **Dashboard Widget Controls**: Added the four missing widget toggles (`Top Media`, `Now in Cinemas`, `Calendar`, `Cleanup`) in Control Center.
+- **Regression Test Coverage**: Added `8` `BackupCodec` regression tests and `24` pure-JVM `UpdateCenterEngineTest` tests (total `160/160` passing in Phase 135.3).
+
+### Fixed
+- **LiquidGlass Rendering**: Restored real `MainActivity.LiquidGlass` rendering across dashboard widgets, `SceneHome` sheets, top bar, bottom dock, and active watch cards, and removed the obsolete no-op stub.
+- **Modal Backdrop & Focus**: Improved Prayer Times backdrop and shared modal glass opacity (`0xF2`, ~95%), reducing underlying dashboard text visibility (minor residual backdrop bleed remains a documented visual-polish limitation); restored initial D-pad focus in native glass dialogs and Presentation Settings, and preserved toggle focus across reload repopulation.
+- **Prayer Fetch Gating**: Gated automatic Prayer Times fetching behind dashboard/widget preferences.
+- **Update Center Hardening**: Enforced deterministic ARMv7-first APK asset selection with delimited `tv` token matching (`UC-01`/`UC-01a`), `AtomicBoolean` download concurrency guarding (`UC-02`), SemVer prerelease comparison (`UC-03`), case-insensitive redirect handling (`UC-06`), internal downloads cleanup fallback (`UC-09`), `1500ms` monotonic install-action debounce (`UC-05`), and shared-monitor cleanup/download serialization (`UC-09a`).
+
+### Changed
+- Updated TV release metadata to `versionName = "1.4.0"` and `versionCode = 6`.
+
+---
+
 ## [1.0.0] - 2026-03-01
 
 ### Added
