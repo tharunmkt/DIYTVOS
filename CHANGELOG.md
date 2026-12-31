@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.5.0] - 2026-12-31
+
+### Added
+- **User-Facing Download Cancellation**: Added in-place `Cancel Download` / `Cancelling...` action switching inside Update Center (Option B), allowing users to deliberately cancel active APK downloads and safely return to a retryable state.
+- **Update Center Regression Tests**: Expanded `UpdateCenterEngineTest` to `33` pure-JVM tests (`170/170` combined historical test suite passing across `:tv` and `:mobile`).
+
+### Fixed
+- **Download Cancellation Responsiveness (`UC-04`)**: Added operation-scoped `CancellableDisconnectHandle` dispatching `HttpURLConnection.disconnect()` off-thread for prompt cancellation.
+- **Post-EOF Cancellation & Atomic Promotion Guards**: Added cancellation checks after EOF before archive/certificate validation and immediately inside `promoteDownloadedPartFile()`, preserving valid existing APKs and cleaning up `.part`/`.old` remnants.
+- **Concurrency & Guard Visibility (`UC-02a`)**: Added synchronized `isDownloadInProgress()` predicate under `downloadStateLock` alongside the existing `1500ms` monotonic install-action debounce.
+- **Android 9 / API 28 Signing Compatibility (`UC-CERT-API28`)**: Added a strict API 28-only `GET_SIGNATURES` fallback for archive APK verification while preserving strict modern `GET_SIGNING_CERTIFICATES` verification on API 29+ and the exact single-signer SHA-256 certificate pin (`0a3a1dd6...8ea4d30`).
+- **Update Center D-Pad Navigation (`UC-FOCUS-01`, `UC-CANCEL-LABEL-01`, `UC-CANCEL-FOCUS-01`)**: Updated `wireVerticalFocus()` to collect nested focusable controls with summed ancestor offsets; fixed `CoroutineStart.LAZY` active-job label detection (`!it.isCompleted && !it.isCancelled`); scoped post-cancellation focus restoration to the active dialog content hierarchy.
+
+### Changed
+- Updated TV release metadata to `versionName = "1.5.0"` and `versionCode = 7`.
+
+### Known Limitations
+- Mid-flight cancellation before EOF and Back dismissal during an active download passed in earlier Phase 12/16 validation, but were not exercised again in the fast Wi-Fi Phase 24 run.
+- Sibling-dialog focus preservation during mid-cleanup (`LIM-FOCUS-PRESERVE`) and reopening Update Center during an active download (`LIM-REOPEN-UI`) remain not exercised on-device.
+- `UC-TITLE-01`: Duplicated `v1.4.0 (v1.4.0)` release title display remains as a low-severity P3 cosmetic issue.
+
+---
+
 ## [1.4.0] - 2026-12-31
 
 ### Added
