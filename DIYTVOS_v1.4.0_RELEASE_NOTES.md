@@ -1,7 +1,9 @@
 # DIYTVOS v1.4.0 — Android TV Launcher Release
 
-> **Status:** Release notes and local release bundle prepared; `v1.4.0` Git tag and GitHub Release publication are pending separate authorization.  
-> **Prepared from:** `development/v1.4.0` (`3d7601227f33db8c9ae517283f932e9d075e37ab`)  
+> **Status:** Release notes and local release bundle prepared; `v1.4.0` Git tag and GitHub Release publication are pending separate authorization.
+>
+> **Prepared from:** `development/v1.4.0` (`3d7601227f33db8c9ae517283f932e9d075e37ab`)
+>
 > **Release baseline:** `v1.3.0` (`68f043f228332ff0290bdb5fea0831d29b60007d`)
 
 ## Version Metadata
@@ -92,7 +94,8 @@ DIYTVOS v1.4.0 is a rendering, D-pad navigation, widget control, and Update Cent
 
 ## Installation Instructions (Android TV)
 
-> Intended for Android TV devices running **Android 9 (API 28) or higher**.  
+> Intended for Android TV devices running **Android 9 (API 28) or higher**.
+>
 > **Upgrade in place** to preserve existing preferences, pinned apps, and data — do **not** uninstall or clear app data.
 
 ### ADB In-Place Install
