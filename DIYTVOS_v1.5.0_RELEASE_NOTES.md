@@ -1,8 +1,8 @@
 # DIYTVOS v1.5.0 — Android TV Launcher Release
 
-> **Status:** Prepared locally only — `v1.5.0` Git tag and GitHub Release have **not** yet been created or published. Latest published GitHub Release remains `v1.4.0`.
+> **Status:** Officially published on GitHub Releases: [https://github.com/tharunmkt/DIYTVOS/releases/tag/v1.5.0](https://github.com/tharunmkt/DIYTVOS/releases/tag/v1.5.0)
 >
-> **Prepared from:** `development/v1.5.0` (`61574d82ea0c2e27944893a3095cc4f1cdf7c0f6`)
+> **Release tag:** `v1.5.0` (`ef788db7e2034a50ab245c14931937167a1e71ba` → `ac17613f7b66613225c23df335d84a16609d0509`)
 >
 > **Previous release:** `v1.4.0` (`46764247a105a985e78f4fb57144d3ace5d3e7cf`)
 
@@ -94,4 +94,4 @@ sha256sum -c SHA256SUMS.txt
 - **File size:** `10,098,982` bytes
 - **SHA-256:** `6CE9F56D4916D1A246E01D9B674106C69D85F489E8975A4AF06370EA85E15D9C`
 - **Signing certificate SHA-256:** `0a3a1dd6ff5cba2cfdf7d1a85b9c0c1c4b7a8e0a882c07c0a381a24968ea4d30`
-- **Publication status:** Local release bundle only; **not yet published** on GitHub Releases.
+- **Publication status:** Officially published on GitHub Releases: [https://github.com/tharunmkt/DIYTVOS/releases/tag/v1.5.0](https://github.com/tharunmkt/DIYTVOS/releases/tag/v1.5.0) (`published_at`: `2026-12-31T16:47:48Z`).

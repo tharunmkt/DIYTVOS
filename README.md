@@ -34,7 +34,7 @@
 ## 🚀 Quick Installation Guide
 
 ### Option 1: Sideload APK via USB / File Commander
-1. Download the latest published release `.apk` (latest published GitHub release: `v1.4.0`, `DIYTVOS-v1.4.0-release.apk`) from [DIYTVOS GitHub Releases](https://github.com/tharunmkt/DIYTVOS/releases). *(Note: `v1.5.0` / `DIYTVOS-v1.5.0-release.apk` is currently prepared locally and not yet published on GitHub Releases.)*
+1. Download the latest published release `.apk` (`v1.5.0`, `DIYTVOS-v1.5.0-release.apk`) and `SHA256SUMS.txt` from [DIYTVOS v1.5.0 Release](https://github.com/tharunmkt/DIYTVOS/releases/tag/v1.5.0).
 2. Copy the APK to a USB flash drive and insert it into your Android TV.
 3. Open a File Manager on your TV, select the APK, and install in place.
 
@@ -43,7 +43,10 @@
 adb connect <your-tv-ip-address>:5555
 adb install -r DIYTVOS-v1.5.0-release.apk
 ```
-*(Use `DIYTVOS-v1.4.0-release.apk` when installing from the latest published GitHub Release until `v1.5.0` is published.)*
+Verify checksum before installing:
+```bash
+sha256sum -c SHA256SUMS.txt
+```
 
 ### Setting DIYTVOS as Default Launcher
 1. Open **DIYTVOS Control Center** (Gear icon on home screen).
