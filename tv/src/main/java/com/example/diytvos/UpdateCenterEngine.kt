@@ -21,6 +21,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 object UpdateCenterEngine {
 
@@ -67,6 +68,14 @@ object UpdateCenterEngine {
     var lastDownloadFailureReason: String? = null
         private set
 
+    private val downloadInProgress = AtomicBoolean(false)
+
+    internal fun tryAcquireDownloadGuard(): Boolean = downloadInProgress.compareAndSet(false, true)
+
+    internal fun releaseDownloadGuard() {
+        downloadInProgress.set(false)
+    }
+
     private fun recordFailure(failure: DownloadFailure) {
         lastDownloadFailure = failure
         lastDownloadFailureReason = userMessage(failure)
@@ -108,11 +117,18 @@ object UpdateCenterEngine {
         return EXACT_APPROVED_HOSTS.contains(lower)
     }
 
-    private fun isSafeUrl(url: URL): Boolean {
+    internal fun isSafeUrl(url: URL): Boolean {
         if (!url.protocol.equals("https", ignoreCase = true)) return false
         if (!url.userInfo.isNullOrEmpty()) return false // Reject embedded credentials in URL
         if (url.port != -1 && url.port != 443) return false // Reject non-standard ports
         return isTrustedHost(url.host)
+    }
+
+    internal fun resolveRedirectUrl(baseUrl: URL, location: String): String {
+        val trimmed = location.trim()
+        val isAbsoluteHttp = trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        return if (isAbsoluteHttp) trimmed else URL(baseUrl, trimmed).toString()
     }
 
     fun getInstalledVersion(c: Context): InstalledVersion {
@@ -169,7 +185,7 @@ object UpdateCenterEngine {
                     if (code in 300..399) {
                         val loc = conn.getHeaderField("Location")
                         if (loc.isNullOrEmpty()) return@withContext null
-                        currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) loc else URL(url, loc).toString()
+                        currentUrl = resolveRedirectUrl(url, loc)
                         redirects++
                         continue
                     }
@@ -249,9 +265,6 @@ object UpdateCenterEngine {
         val body = json.optString("body", "No release notes available.")
 
         val assetsList = mutableListOf<ReleaseAsset>()
-        var compUrl: String? = null
-        var compSize: Long = 0L
-
         val assetsArr = json.optJSONArray("assets") ?: return null
         for (i in 0 until assetsArr.length()) {
             val a = assetsArr.getJSONObject(i)
@@ -263,22 +276,13 @@ object UpdateCenterEngine {
                 try {
                     val assetUrl = URL(downloadUrl)
                     if (isSafeUrl(assetUrl)) {
-                        val asset = ReleaseAsset(name, size, downloadUrl)
-                        assetsList.add(asset)
-
-                        // Find compatible APK (prefer armeabi-v7a or .apk)
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            if (compUrl == null || name.contains("armeabi-v7a", ignoreCase = true) || name.contains("tv", ignoreCase = true)) {
-                                compUrl = downloadUrl
-                                compSize = size
-                            }
-                        }
+                        assetsList.add(ReleaseAsset(name, size, downloadUrl))
                     }
                 } catch (_: Exception) {}
             }
         }
 
-        if (compUrl.isNullOrEmpty()) return null
+        val compatible = selectCompatibleApkAsset(assetsList) ?: return null
 
         return ReleaseInfo(
             tagName = tag,
@@ -286,88 +290,191 @@ object UpdateCenterEngine {
             publishedAt = published,
             body = body,
             assets = assetsList,
-            compatibleApkUrl = compUrl,
-            compatibleApkSize = compSize
+            compatibleApkUrl = compatible.downloadUrl,
+            compatibleApkSize = compatible.sizeBytes
         )
+    }
+
+    internal fun selectCompatibleApkAsset(assets: List<ReleaseAsset>): ReleaseAsset? {
+        fun isIncompatibleAbi(lowerName: String): Boolean {
+            if (lowerName.contains("universal") || lowerName.contains("armeabi-v7a") || lowerName.contains("armeabi")) {
+                return false
+            }
+            return lowerName.contains("x86_64") ||
+                lowerName.contains("x86") ||
+                lowerName.contains("amd64") ||
+                lowerName.contains("arm64-v8a") ||
+                lowerName.contains("arm64")
+        }
+
+        fun priorityOf(lowerName: String): Int {
+            val isDebug = lowerName.contains("debug")
+            val isArmV7 = lowerName.contains("armeabi-v7a") || lowerName.contains("armeabi")
+            val isTv = lowerName.contains("tv")
+            return when {
+                !isDebug && isArmV7 -> 0
+                !isDebug && isTv -> 1
+                !isDebug -> 2
+                isArmV7 -> 3
+                isTv -> 4
+                else -> 5
+            }
+        }
+
+        return assets
+            .asSequence()
+            .filter { it.name.endsWith(".apk", ignoreCase = true) }
+            .filter { it.sizeBytes in 1L..MAX_APK_SIZE_BYTES }
+            .filter { !isIncompatibleAbi(it.name.lowercase(Locale.ROOT)) }
+            .filter {
+                try {
+                    isSafeUrl(URL(it.downloadUrl))
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            .minWithOrNull(
+                compareBy<ReleaseAsset>(
+                    { priorityOf(it.name.lowercase(Locale.ROOT)) },
+                    { it.name.lowercase(Locale.ROOT) },
+                    { it.downloadUrl }
+                )
+            )
+    }
+
+    internal fun compareVersions(candidateTag: String, installedVersion: String): Int? {
+        fun parse(raw: String): Pair<List<Int>, String?>? {
+            val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore('+').trim()
+            if (cleaned.isEmpty()) return null
+            val corePart = cleaned.substringBefore('-')
+            val prePart = if (cleaned.contains('-')) cleaned.substringAfter('-') else null
+            if (corePart.isEmpty()) return null
+            val coreSegments = corePart.split('.')
+            val coreNums = ArrayList<Int>(coreSegments.size)
+            for (seg in coreSegments) {
+                if (seg.isEmpty() || !seg.all { it.isDigit() }) return null
+                coreNums.add(seg.toIntOrNull() ?: return null)
+            }
+            if (prePart != null && prePart.isEmpty()) return null
+            return coreNums to prePart
+        }
+
+        fun comparePreIdentifier(a: String, b: String): Int {
+            val aNum = a.toIntOrNull()
+            val bNum = b.toIntOrNull()
+            if (aNum != null && bNum != null) return aNum.compareTo(bNum)
+            if (aNum != null) return -1
+            if (bNum != null) return 1
+
+            val tokenRegex = Regex("[A-Za-z]+|[0-9]+")
+            val aTokens = tokenRegex.findAll(a).map { it.value }.toList()
+            val bTokens = tokenRegex.findAll(b).map { it.value }.toList()
+            for (i in 0 until minOf(aTokens.size, bTokens.size)) {
+                val at = aTokens[i]
+                val bt = bTokens[i]
+                val ai = at.toIntOrNull()
+                val bi = bt.toIntOrNull()
+                val cmp = if (ai != null && bi != null) {
+                    ai.compareTo(bi)
+                } else {
+                    at.lowercase(Locale.ROOT).compareTo(bt.lowercase(Locale.ROOT))
+                }
+                if (cmp != 0) return cmp
+            }
+            return aTokens.size.compareTo(bTokens.size)
+        }
+
+        val cand = parse(candidateTag) ?: return null
+        val inst = parse(installedVersion) ?: return null
+
+        val maxCore = maxOf(cand.first.size, inst.first.size)
+        for (i in 0 until maxCore) {
+            val cVal = cand.first.getOrElse(i) { 0 }
+            val iVal = inst.first.getOrElse(i) { 0 }
+            if (cVal != iVal) return cVal.compareTo(iVal)
+        }
+
+        val cPre = cand.second
+        val iPre = inst.second
+        if (cPre == null && iPre == null) return 0
+        if (cPre == null) return 1 // Release > prerelease
+        if (iPre == null) return -1 // Prerelease < release
+
+        val cIds = cPre.split('.')
+        val iIds = iPre.split('.')
+        for (i in 0 until minOf(cIds.size, iIds.size)) {
+            val cmp = comparePreIdentifier(cIds[i], iIds[i])
+            if (cmp != 0) return cmp
+        }
+        return cIds.size.compareTo(iIds.size)
     }
 
     fun hasNewerVersion(c: Context, release: ReleaseInfo): Boolean {
         val installed = getInstalledVersion(c)
-        val releaseTag = release.tagName.removePrefix("v").removePrefix("V").trim()
-        val installedTag = installed.versionName.removePrefix("v").removePrefix("V").trim()
-
-        return try {
-            val relParts = releaseTag.split('.').mapNotNull { it.toIntOrNull() }
-            val instParts = installedTag.split('.').mapNotNull { it.toIntOrNull() }
-            for (i in 0 until maxOf(relParts.size, instParts.size)) {
-                val r = relParts.getOrElse(i) { 0 }
-                val inst = instParts.getOrElse(i) { 0 }
-                if (r > inst) return true
-                if (r < inst) return false
-            }
-            false
-        } catch (_: Exception) {
-            releaseTag != installedTag
-        }
+        return (compareVersions(release.tagName, installed.versionName) ?: 0) > 0
     }
 
     suspend fun downloadApk(c: Context, apkUrl: String, onProgress: (Int) -> Unit): File? = withContext(Dispatchers.IO) {
-        lastDownloadFailure = null
-        lastDownloadFailureReason = null
-        var currentUrl = apkUrl
-        val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(c.filesDir, "downloads")
-        if (!dir.exists()) dir.mkdirs()
-
-        val partFile = File(dir, "diytvos-update.apk.part")
-        val finalFile = File(dir, "diytvos-update.apk")
-        val oldBackupFile = File(dir, "diytvos-update.apk.old")
-
-        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-
-        // Pre-download Recovery: if finalFile is missing but oldBackupFile exists, recover it first
-        if (!finalFile.exists() && oldBackupFile.exists()) {
-            val recovered = try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) { false }
-            if (!recovered && !finalFile.exists()) {
-                // Pre-download recovery failed and finalFile is missing; abort download to preserve oldBackupFile
-                recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
-                return@withContext null
-            }
+        if (!tryAcquireDownloadGuard()) {
+            return@withContext null
         }
-
-        var redirects = 0
-        val maxRedirects = 5
-
         try {
-            while (redirects < maxRedirects) {
-                val parsedUrl = URL(currentUrl)
-                if (!isSafeUrl(parsedUrl)) {
-                    if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                    recordFailure(DownloadFailure.SERVER_ERROR)
+            lastDownloadFailure = null
+            lastDownloadFailureReason = null
+            var currentUrl = apkUrl
+            val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(c.filesDir, "downloads")
+            if (!dir.exists()) dir.mkdirs()
+
+            val partFile = File(dir, "diytvos-update.apk.part")
+            val finalFile = File(dir, "diytvos-update.apk")
+            val oldBackupFile = File(dir, "diytvos-update.apk.old")
+
+            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+
+            // Pre-download Recovery: if finalFile is missing but oldBackupFile exists, recover it first
+            if (!finalFile.exists() && oldBackupFile.exists()) {
+                val recovered = try { oldBackupFile.renameTo(finalFile) } catch (_: Exception) { false }
+                if (!recovered && !finalFile.exists()) {
+                    // Pre-download recovery failed and finalFile is missing; abort download to preserve oldBackupFile
+                    recordFailure(DownloadFailure.FILE_OPERATION_FAILED)
                     return@withContext null
                 }
+            }
 
-                var conn: HttpURLConnection? = null
-                try {
-                    conn = parsedUrl.openConnection() as HttpURLConnection
-                    conn.instanceFollowRedirects = false
-                    conn.requestMethod = "GET"
-                    conn.setRequestProperty("User-Agent", "DIYTVOS-Launcher")
-                    conn.connectTimeout = 15000
-                    conn.readTimeout = 15000
-                    conn.connect()
+            var redirects = 0
+            val maxRedirects = 5
 
-                    val code = conn.responseCode
-                    if (code in 300..399) {
-                        val loc = conn.getHeaderField("Location")
-                        if (loc.isNullOrEmpty()) {
-                            if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
-                            recordFailure(DownloadFailure.SERVER_ERROR)
-                            return@withContext null
-                        }
-                        currentUrl = if (loc.startsWith("http://") || loc.startsWith("https://")) loc else URL(parsedUrl, loc).toString()
-                        redirects++
-                        continue
+            try {
+                while (redirects < maxRedirects) {
+                    val parsedUrl = URL(currentUrl)
+                    if (!isSafeUrl(parsedUrl)) {
+                        if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                        recordFailure(DownloadFailure.SERVER_ERROR)
+                        return@withContext null
                     }
+
+                    var conn: HttpURLConnection? = null
+                    try {
+                        conn = parsedUrl.openConnection() as HttpURLConnection
+                        conn.instanceFollowRedirects = false
+                        conn.requestMethod = "GET"
+                        conn.setRequestProperty("User-Agent", "DIYTVOS-Launcher")
+                        conn.connectTimeout = 15000
+                        conn.readTimeout = 15000
+                        conn.connect()
+
+                        val code = conn.responseCode
+                        if (code in 300..399) {
+                            val loc = conn.getHeaderField("Location")
+                            if (loc.isNullOrEmpty()) {
+                                if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
+                                recordFailure(DownloadFailure.SERVER_ERROR)
+                                return@withContext null
+                            }
+                            currentUrl = resolveRedirectUrl(parsedUrl, loc)
+                            redirects++
+                            continue
+                        }
 
                     if (code !in 200..299) {
                         if (partFile.exists()) try { partFile.delete() } catch (_: Exception) {}
@@ -505,6 +612,9 @@ object UpdateCenterEngine {
         }
 
         null
+        } finally {
+            releaseDownloadGuard()
+        }
     }
 
     /**
@@ -617,22 +727,33 @@ object UpdateCenterEngine {
         }
     }
 
+    internal fun cleanupDownloadDirectory(dir: File, isFinalApkValid: (File) -> Boolean) {
+        if (!dir.exists() || !dir.isDirectory) return
+        val finalFile = File(dir, "diytvos-update.apk")
+        val files = dir.listFiles() ?: return
+        for (f in files) {
+            if (f.name.endsWith(".part", ignoreCase = true)) {
+                try { f.delete() } catch (_: Exception) {}
+            } else if (f.name.endsWith(".old", ignoreCase = true)) {
+                // Only clean up .old backup if finalFile exists, has size > 0 AND passes certificate verification
+                if (finalFile.exists() && finalFile.length() > 0 && isFinalApkValid(finalFile)) {
+                    try { f.delete() } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
     fun cleanupOldDownloads(c: Context) {
         try {
-            val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            if (dir != null && dir.exists()) {
-                val finalFile = File(dir, "diytvos-update.apk")
-                val files = dir.listFiles()
-                if (files != null) {
-                    for (f in files) {
-                        if (f.name.endsWith(".part", ignoreCase = true)) {
-                            try { f.delete() } catch (_: Exception) {}
-                        } else if (f.name.endsWith(".old", ignoreCase = true)) {
-                            // Only clean up .old backup if finalFile exists, has size > 0 AND passes certificate verification
-                            if (finalFile.exists() && finalFile.length() > 0 && verifyApkSigningCertificate(c, finalFile)) {
-                                try { f.delete() } catch (_: Exception) {}
-                            }
-                        }
+            val dirs = linkedSetOf<File>()
+            c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { dirs.add(it) }
+            dirs.add(File(c.filesDir, "downloads"))
+            val visited = mutableSetOf<String>()
+            for (dir in dirs) {
+                val key = try { dir.canonicalPath } catch (_: Exception) { dir.absolutePath }
+                if (visited.add(key)) {
+                    cleanupDownloadDirectory(dir) { finalFile ->
+                        verifyApkSigningCertificate(c, finalFile)
                     }
                 }
             }
