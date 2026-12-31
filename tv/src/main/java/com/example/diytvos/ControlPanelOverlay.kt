@@ -895,8 +895,10 @@ internal object ControlPanelOverlay {
 
         host.addContentView(container, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         presentationSettingsOverlay = container
-        container.requestFocus()
-        root.getChildAt(0)?.requestFocus()
+        val firstTarget = findFirstFocusable(content) ?: root
+        postRestoreFocus(host, content, firstTarget) {
+            presentationSettingsOverlay === container
+        }
     }
 
     private var personalizationOverlay: View? = null
